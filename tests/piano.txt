@@ -28,11 +28,12 @@ shot 07-wrong-key.png
 key 7 up
 wait 40
 
-# Press right key 0 (E4 = key 11): advances to step 1 (D4) and arms timing (expected ~624ms)
+# Press right key 0 (E4 = key 11): triggers fast bright correct flash, advances to step 1 (D4), arms timing
 key 11 down
 wait 40
 expect step 1
 expect target 62
+expect correct_flash 1
 key 11 up
 
 # Press next key WAY TOO FAST (only 80ms later vs 624ms expected -> TIME_EARLY = 2)
@@ -228,13 +229,14 @@ tap HOME
 wait 30
 expect view 0
 
-# 7. Demo Mode (auto-play with lights + audio)
+# 7. Demo Mode (auto-play with current key FULL bright + next key HALF bright + audio)
 tap SEL
 wait 30
 expect mode 1
 tap PLAY
-wait 120
+wait 750
 expect playing 2
+expect demo_next 67
 shot 04-demo-playing.png
 wav demo.wav
 wait 600

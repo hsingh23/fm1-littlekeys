@@ -46,6 +46,10 @@ int app_expect(const char *what, int *got)
         g = (int)section_mistakes;
     else if (!strcmp(what, "wrong_flash"))
         g = (wrong_flash_ms > 0u) ? 1 : 0;
+    else if (!strcmp(what, "correct_flash"))
+        g = (correct_flash_ms > 0u) ? 1 : 0;
+    else if (!strcmp(what, "demo_next"))
+        g = (int)next_demo_note();
     else if (!strcmp(what, "timing_mode"))
         g = (int)cfg.timing_mode;
     else if (!strcmp(what, "timing_status"))

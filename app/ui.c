@@ -297,6 +297,17 @@ static void update_leds(void)
             lit_keys |= 1u << k;
     }
 
+    /* Demo / Echo-Demo / Rec playback: current sounding key = FULL BRIGHT, next key = HALF/MID BRIGHT */
+    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_REC_PLAY) {
+        if (demo_cur_note >= base && demo_cur_note < base + (int)NKEYS)
+            lit_keys |= 1u << (uint32_t)(demo_cur_note - base);
+        {
+            int16_t nxt = next_demo_note();
+            if (nxt >= base && nxt < base + (int)NKEYS && nxt != demo_cur_note)
+                mid_keys |= 1u << (uint32_t)(nxt - base);
+        }
+    }
+
     /* Learn / Echo-Wait target key = FULL BRIGHT unless hidden by Memorize mode! */
     if (interactive) {
         int show_target = (!cfg.memory_mode || mem_revealed);
@@ -312,40 +323,56 @@ static void update_leds(void)
         }
     }
 
-    /* Subtle Middle C4 / C5 dim landmark glow */
-    if (N_C4 >= base && N_C4 < base + (int)NKEYS)
-        dim_keys |= 1u << (uint32_t)(N_C4 - base);
-    if (N_C5 >= base && N_C5 < base + (int)NKEYS)
-        dim_keys |= 1u << (uint32_t)(N_C5 - base);
+    /* Subtle Middle C4 / C5 dim landmark glow when idle / free play (kept off during Learn/Demo so next-key half-bright pops!) */
+    if (play_state == PLAY_IDLE) {
+        if (N_C4 >= base && N_C4 < base + (int)NKEYS)
+            dim_keys |= 1u << (uint32_t)(N_C4 - base);
+        if (N_C5 >= base && N_C5 < base + (int)NKEYS)
+            dim_keys |= 1u << (uint32_t)(N_C5 - base);
+    }
 
     /* Panel buttons */
-    if (ui.view == VIEW_MAIN)     lit_btn |= 1u << B_HOME;
-    if (ui.view == VIEW_FX)       lit_btn |= 1u << B_FX;
-    if (ui.view == VIEW_REC)      lit_btn |= 1u << B_SEQ;
-    if (ui.view == VIEW_BLE)      lit_btn |= 1u << B_GLO;
-    if (ui.view == VIEW_PRACTICE) lit_btn |= 1u << B_ARP;
-    else if (cfg.pat_size != PAT_FULL) mid_btn |= 1u << B_ARP;
-    if (cfg.memory_mode)          lit_btn |= 1u << B_ENV;
-    if (cfg.metronome) {
-        if (metro_led_ms > 0u) {
-            if (metro_cur_beat == 0u)
-                lit_btn |= 1u << B_LFO;
-            else
-                mid_btn |= 1u << B_LFO;
+    {
+        int good_flash = (correct_flash_ms > 0u) && (((correct_flash_ms / 45u) & 1u) != 0u);
+        if (ui.view == VIEW_MAIN)     lit_btn |= 1u << B_HOME;
+        if (ui.view == VIEW_FX)       lit_btn |= 1u << B_FX;
+        if (ui.view == VIEW_REC)      lit_btn |= 1u << B_SEQ;
+        if (ui.view == VIEW_BLE)      lit_btn |= 1u << B_GLO;
+        if (ui.view == VIEW_PRACTICE) lit_btn |= 1u << B_ARP;
+        else if (cfg.pat_size != PAT_FULL) mid_btn |= 1u << B_ARP;
+        if (cfg.memory_mode)          lit_btn |= 1u << B_ENV;
+        if (cfg.metronome) {
+            if (metro_led_ms > 0u) {
+                if (metro_cur_beat == 0u)
+                    lit_btn |= 1u << B_LFO;
+                else
+                    mid_btn |= 1u << B_LFO;
+            }
         }
+        if (cfg_dirty) lit_btn |= 1u << B_SAVE;
+
+        /* Rapid bright celebratory flash on SEL button (+ PLAY green) when key played correctly */
+        if (good_flash)
+            lit_btn |= 1u << B_SEL;
+
+        /* PLAY LED: flashes RED on wrong key or off-beat timing, fast GREEN flash on right key, else steady GREEN */
+        if (wrong_flash_ms > 220u || timing_red_ms > 0u)
+            lit_btn |= 1u << B_PLAY;
+        else if (correct_flash_ms > 0u) {
+            if (good_flash)
+                lit_btn |= LED_PLAY_GREEN;
+        } else if (play_state != PLAY_IDLE) {
+            lit_btn |= LED_PLAY_GREEN;
+        }
+
+        if (rec_state == REC_ACTIVE || (rec_state == REC_ARMED && ((now / 250u) & 1u)))
+            lit_btn |= 1u << B_REC;
+
+        dim_btn = ((1u << NB) - 1u) & ~(lit_btn | mid_btn);
+        /* Keep SEL dark between flashes while actively playing so its rapid bright flash pops */
+        if (interactive)
+            dim_btn &= ~(1u << B_SEL);
     }
-    if (cfg_dirty) lit_btn |= 1u << B_SAVE;
-
-    /* PLAY LED: flashes RED on wrong key or off-beat timing, else GREEN while active */
-    if (wrong_flash_ms > 220u || timing_red_ms > 0u)
-        lit_btn |= 1u << B_PLAY;
-    else if (play_state != PLAY_IDLE)
-        lit_btn |= LED_PLAY_GREEN;
-
-    if (rec_state == REC_ACTIVE || (rec_state == REC_ARMED && ((now / 250u) & 1u)))
-        lit_btn |= 1u << B_REC;
-
-    dim_btn = ((1u << NB) - 1u) & ~(lit_btn | mid_btn);
     plat_lights(lit_btn, lit_keys, dim_btn, dim_keys, 1);
     plat_lights_mid(mid_btn & ~lit_btn, mid_keys & ~lit_keys);
 }
@@ -750,6 +777,10 @@ static void draw_keyboard(int32_t y0)
     if (interactive && !cfg.memory_mode && cfg.guide_next && play_step + 1u < sec_end) {
         next_n = song_step_note(cfg.song, (uint16_t)(play_step + 1u));
         if (next_n == target)
+            next_n = -1;
+    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_REC_PLAY) {
+        next_n = next_demo_note();
+        if (next_n == demo_cur_note)
             next_n = -1;
     }
 

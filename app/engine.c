@@ -51,10 +51,11 @@ static uint16_t celebrate_ms;
 static uint8_t pass_event;               /* PASS_* event for UI toast */
 static uint8_t pass_next_state;          /* next play_state after PLAY_PASS_DONE */
 
-/* Memorize, Wrong-Key & On-Time Alert state */
+/* Memorize, Wrong-Key, Correct-Flash & On-Time Alert state */
 static uint8_t mem_revealed;             /* 1 = right key revealed after wrong press in Memorize mode */
 static int16_t wrong_note = -1;          /* last wrong MIDI note pressed */
 static uint16_t wrong_flash_ms;          /* ms remaining for wrong-key red flash & banner */
+static uint16_t correct_flash_ms;        /* ms remaining for fast bright flash on correct key press */
 static uint16_t section_mistakes;        /* wrong key count in current pass */
 static uint16_t total_mistakes;          /* cumulative wrong keys since transport_start */
 static uint8_t timing_armed;             /* 1 = timing clock running for next expected note */
@@ -401,11 +402,33 @@ static void refresh_section_locked(void)
     compute_section_bounds(cfg.song, cfg.pat_size, grow_lvl, &sec_idx, &sec_start, &sec_end, &sec_count);
 }
 
+static int16_t next_demo_note(void)
+{
+    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO) {
+        if (play_step < sec_end)
+            return song_step_note(cfg.song, play_step);
+        if (play_state == PLAY_DEMO && cfg.loop_sec && cfg.pat_size != PAT_FULL && sec_start < sec_end)
+            return song_step_note(cfg.song, sec_start);
+        return -1;
+    }
+    if (play_state == PLAY_REC_PLAY && song_is_rec(cfg.song)) {
+        uint8_t slot = (uint8_t)(cfg.song - NSONGS);
+        const rec_slot_t *r = &rec_slots[slot];
+        uint16_t i;
+        for (i = play_step; i < r->count && i < REC_MAX_EVENTS; i++) {
+            if (r->ev[i].vel > 0u)
+                return (int16_t)r->ev[i].note;
+        }
+    }
+    return -1;
+}
+
 static void reset_pass_feedback_locked(void)
 {
     mem_revealed = 0;
     wrong_note = -1;
     wrong_flash_ms = 0;
+    correct_flash_ms = 0;
     section_mistakes = 0;
     timing_armed = 0;
     late_alerted = 0;
@@ -554,9 +577,10 @@ static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
     if (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT) {
         int16_t target = song_step_note(cfg.song, play_step);
         if (target >= 0 && (int16_t)note == target) {
-            /* RIGHT KEY! Evaluate rhythm timing if armed */
+            /* RIGHT KEY! Trigger fast celebratory LED flash & evaluate rhythm timing if armed */
             wrong_flash_ms = 0;
             wrong_note = -1;
+            correct_flash_ms = 270u;     /* 3 rapid bright flashes (45ms on / 45ms off) */
             mem_revealed = 0;
 
             if (cfg.timing_mode != TIMING_OFF && timing_armed) {
@@ -834,12 +858,16 @@ void engine_tick_1khz(void)
         }
     }
 
-    /* 2. Visual alert countdowns */
+    /* 2. Visual alert & celebratory flash countdowns */
     if (wrong_flash_ms > 0u) {
         if (--wrong_flash_ms == 0u) {
             wrong_note = -1;
             ui_need_redraw = 1;
         }
+    }
+    if (correct_flash_ms > 0u) {
+        if (--correct_flash_ms == 0u)
+            ui_need_redraw = 1;
     }
     if (timing_flash_ms > 0u) {
         if (--timing_flash_ms == 0u) {

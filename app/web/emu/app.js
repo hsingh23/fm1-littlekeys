@@ -154,6 +154,33 @@ function injectStyles() {
   const st = document.createElement("style");
   st.id = "lk-midi-css";
   st.textContent = `
+/* High-contrast FM-1 panel keys & buttons for instant readability */
+:root {
+  --panel-lit: #ffbe0b;
+  --panel-lit-ink: #111318;
+  --panel-lit-white: #ffd000;
+  --panel-lit-black: #ffaa00;
+  --panel-dim: #464e5e;
+  --panel-dim-white: #38bdf8;
+  --panel-dim-black: #0284c7;
+}
+#panel .keyface.white { fill: #f7f8fa; stroke: #181c24; stroke-width: 2; }
+#panel .keyface.black { fill: #171a22; stroke: #404859; stroke-width: 1.8; }
+#panel .dim .keyface.white { fill: #38bdf8 !important; stroke: #0284c7 !important; stroke-width: 2.5 !important; opacity: 1 !important; }
+#panel .dim .keyface.black { fill: #0ea5e9 !important; stroke: #7dd3fc !important; stroke-width: 2.5 !important; opacity: 1 !important; }
+#panel .lit .keyface.white { fill: #ffd000 !important; stroke: #ff6b00 !important; stroke-width: 4 !important; filter: drop-shadow(0 0 6px rgba(255, 208, 0, .85)); }
+#panel .lit .keyface.black { fill: #ffae00 !important; stroke: #fff3b0 !important; stroke-width: 3.5 !important; filter: drop-shadow(0 0 6px rgba(255, 174, 0, .9)); }
+#panel .held .keyface.white { fill: #00e676 !important; stroke: #ffffff !important; stroke-width: 4.5 !important; filter: drop-shadow(0 0 8px rgba(0, 230, 118, .95)); }
+#panel .held .keyface.black { fill: #00c853 !important; stroke: #ffffff !important; stroke-width: 4 !important; filter: drop-shadow(0 0 8px rgba(0, 230, 118, .95)); }
+#panel .latched .keyface { stroke: #c084fc !important; stroke-width: 4.5 !important; }
+#panel .lit .btnface { fill: #ffbe0b !important; stroke: #fff3b0 !important; stroke-width: 2.5 !important; filter: drop-shadow(0 0 5px rgba(255, 190, 11, .75)); }
+#panel .lit text.btn { fill: #111318 !important; font-weight: 800; }
+#panel .held .btnface { fill: #00e676 !important; stroke: #ffffff !important; stroke-width: 3 !important; }
+#panel .held text.btn { fill: #0b1610 !important; }
+#panel .dim .btnface { fill: #363c48 !important; opacity: 1 !important; }
+.lk-legend { display: flex; flex-wrap: wrap; gap: .6rem 1.2rem; align-items: center; margin: .55rem 0 .2rem; font-size: .88rem; color: var(--muted); }
+.lk-swatch { display: inline-flex; align-items: center; gap: .4rem; font-weight: 600; color: var(--ink); }
+.lk-sw { width: 14px; height: 14px; border-radius: 4px; display: inline-block; border: 1.5px solid rgba(0,0,0,.35); }
 .lk-panel { margin: 1.2rem 0 0; padding: 1rem 1.2rem; background: var(--card); border: 1px solid var(--rule); border-radius: 14px; }
 .lk-panel h2 { font: 700 1.1rem "Barlow Semi Condensed", "Barlow", sans-serif; margin: 0 0 .5rem; display: flex; align-items: center; gap: .6rem; flex-wrap: wrap; }
 .lk-row { display: flex; flex-wrap: wrap; gap: .55rem .9rem; align-items: center; margin: .45rem 0; }
@@ -471,7 +498,20 @@ function buildPanelUI(statusFn) {
 
   const main = document.querySelector("main");
   const speak = document.getElementById("speak");
+  const devicebox = document.querySelector(".devicebox");
   if (!main) return;
+
+  if (devicebox && !document.getElementById("lk-legend")) {
+    const legend = document.createElement("div");
+    legend.id = "lk-legend";
+    legend.className = "lk-legend";
+    legend.innerHTML = `
+      <span class="lk-swatch"><span class="lk-sw" style="background:#ffd000"></span>Play Now (Full Bright)</span>
+      <span class="lk-swatch"><span class="lk-sw" style="background:#38bdf8"></span>Next Key (Half Bright)</span>
+      <span class="lk-swatch"><span class="lk-sw" style="background:#00e676"></span>Pressed Key</span>
+    `;
+    devicebox.insertAdjacentElement("afterend", legend);
+  }
 
   const section = document.createElement("section");
   section.className = "lk-panel";
