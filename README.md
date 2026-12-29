@@ -30,6 +30,10 @@ cd fm1-littlekeys
 ./build.sh --web                     # Browser emulator (WASM)
 ./build.sh --release 2.0             # Release firmware .fwsc (needs Docker + AC79 SDK blobs)
 python3 base/tools/make_site.py app app/build/littlekeys-2.0.fwsc 2.0 _site
+
+# Unit tests of the firmware logic and the web app: no submodule, no packages
+cc -std=gnu11 -I tests/unit -I app -I app/dsp tests/unit/engine_test.c -o /tmp/lk_test && /tmp/lk_test
+node --test tests/unit/app.test.mjs
 ```
 
 ## License & Credits

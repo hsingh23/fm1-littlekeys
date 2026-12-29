@@ -51,7 +51,7 @@ static uint8_t demo_held[128];
 static uint8_t chord_notes[3];
 static uint8_t chord_count;
 static uint16_t chord_rel_ms;
-static uint8_t ext_cc64;
+static uint8_t layer_note[128];          /* the Ch 2 layer note each main note sounds (0 = none) */
 
 /* Playback, Section & Progressive Pattern state */
 static uint8_t play_state;
@@ -99,7 +99,6 @@ static int16_t wrong_note = -1;
 static uint16_t wrong_flash_ms;
 static uint16_t correct_flash_ms;
 static uint16_t section_mistakes;
-static uint16_t total_mistakes;
 static uint16_t cur_streak;
 static uint8_t timing_armed;
 static uint32_t step_anchor_ms;
@@ -127,10 +126,7 @@ static rec_slot_t PLAT_POOL rec_work;
 static uint32_t last_activity_ms;
 static uint8_t is_asleep;
 
-/* Live MIDI / UI indicators + Ch 16 remote panel control (USB & Bluetooth MIDI) */
-static volatile uint32_t midi_in_count;
-static volatile uint32_t midi_in_last_ms;
-static volatile uint8_t midi_in_last_port;
+/* Ch 16 remote panel control (USB & Bluetooth MIDI) + UI indicators */
 static uint32_t midi_btn_press;
 static int32_t midi_enc_delta[NE];
 static int16_t last_played_note = -1;
@@ -221,18 +217,21 @@ static void voice_note_on_locked(uint8_t note, uint8_t vel)
     eas_raw(0x90u, note, v0);
     if (v->flags == VFLAG_CONCERT) {
         eas_raw(0x92u, note, (uint8_t)((vel * 65u) / 100u));
+        layer_note[note] = note;
     } else if (v->flags == VFLAG_TOY) {
         uint8_t hi = (uint8_t)(note + 12u <= 108u ? note + 12u : note);
         eas_raw(0x92u, hi, (uint8_t)((vel * 55u) / 100u));
+        layer_note[note] = hi;
     }
 }
 
 static void voice_note_off_locked(uint8_t note)
 {
     eas_raw(0x80u, note, 0u);
-    eas_raw(0x82u, note, 0u);
-    if (note + 12u <= 108u)
-        eas_raw(0x82u, (uint8_t)(note + 12u), 0u);
+    if (layer_note[note]) {
+        eas_raw(0x82u, layer_note[note], 0u);
+        layer_note[note] = 0;
+    }
 }
 
 /* Gentle backing chord accompaniment on Ch 1 */
@@ -281,6 +280,13 @@ static void play_backing_chord_locked(uint8_t melody_note)
     chord_rel_ms = 720u;
 }
 
+static void sustain_pedal_locked(uint32_t v)
+{
+    eas_raw(0xB0u, 64u, v);
+    eas_raw(0xB2u, 64u, v);
+    eas_raw(0xB3u, 64u, v);
+}
+
 static void clear_all_notes_locked(void)
 {
     uint32_t i;
@@ -298,8 +304,7 @@ static void clear_all_notes_locked(void)
     clear_chord_locked();
     demo_cur_note = -1;
     demo_gate_ms = 0;
-    ext_cc64 = 0;
-    eas_raw(0xB0u, 64u, 0u);
+    sustain_pedal_locked(0u);
     eas_raw(0xB0u, 123u, 0u);
     eas_raw(0xB1u, 123u, 0u);
     eas_raw(0xB2u, 123u, 0u);
@@ -503,7 +508,7 @@ static uint32_t timing_tol_ms(uint32_t exp_ms)
 }
 
 /* --- Musical Section, Phrase & Progressive Pattern Slicing --- */
-#define MAX_SHORT_SECS 24u
+#define MAX_SHORT_SECS 32u               /* 16 phrases (128 recorded notes) in halves */
 
 static uint16_t song_next_phrase_end(uint8_t song_idx, uint16_t pos, uint16_t limit)
 {
@@ -804,14 +809,19 @@ static void award_stars_locked(uint8_t song_idx, int full_done)
             earned = 2u;
     }
     stars.total_completed++;
-    if (earned > stars.song_stars[song_idx]) {
+    if (earned > stars.song_stars[song_idx])
         stars.song_stars[song_idx] = earned;
-        last_earned_stars = earned;
-        stars_dirty = 1;
-    } else {
-        last_earned_stars = earned;
-        stars_dirty = 1;
-    }
+    last_earned_stars = earned;
+    stars_dirty = 1;
+}
+
+/* A slot that gets another song (or none) starts over at 0 stars */
+static void clear_song_stars(uint32_t song_idx)
+{
+    if (stars.song_stars[song_idx] == 0u)
+        return;
+    stars.song_stars[song_idx] = 0;
+    stars_dirty = 1;
 }
 
 /* --- Finish a Learn / Echo / Finish-the-Line pass (called under lock) --- */
@@ -939,8 +949,8 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
             correct_flash_ms = 270u;
             mem_revealed = 0;
             cur_streak++;
-            if (cur_streak > stars.best_streak) {
-                stars.best_streak = (uint8_t)(cur_streak > 255u ? 255u : cur_streak);
+            if (cur_streak > stars.best_streak && stars.best_streak < 255u) {
+                stars.best_streak = (uint8_t)cur_streak;
                 stars_dirty = 1;
             }
             if (simon_pos == 0u || simon_pos + 1u == simon_len)
@@ -971,7 +981,6 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
             wrong_flash_ms = 700u;
             cur_streak = 0;
             section_mistakes++;
-            total_mistakes++;
             simon_misses++;
             mem_revealed = 1;            /* show the right key! */
             alert_wrong_sound_locked();
@@ -1013,7 +1022,6 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
             wrong_flash_ms = 700u;
             cur_streak = 0;
             section_mistakes++;
-            total_mistakes++;
             if (cfg.memory_mode)
                 mem_revealed = 1;
             alert_wrong_sound_locked();
@@ -1030,8 +1038,8 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
             correct_flash_ms = 270u;
             mem_revealed = 0;
             cur_streak++;
-            if (cur_streak > stars.best_streak) {
-                stars.best_streak = (uint8_t)(cur_streak > 255u ? 255u : cur_streak);
+            if (cur_streak > stars.best_streak && stars.best_streak < 255u) {
+                stars.best_streak = (uint8_t)cur_streak;
                 stars_dirty = 1;
             }
 
@@ -1080,7 +1088,6 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
             wrong_flash_ms = 700u;
             cur_streak = 0;
             section_mistakes++;
-            total_mistakes++;
             if (cfg.memory_mode)
                 mem_revealed = 1;
             alert_wrong_sound_locked();
@@ -1107,7 +1114,7 @@ static void piano_note_off_ex(uint8_t note, uint8_t send_midi, uint8_t from_ext)
     f = lock_enter();
     free_trail_off_locked(note, plat_ms());
     sus = SUSTAIN_MS[cfg.sustain_idx < NSUSTAIN ? cfg.sustain_idx : DEFAULT_SUSTAIN_IDX];
-    if (from_ext && cfg.duet_mode > 0u) {
+    if (from_ext && duet_held[note]) {   /* by how it was played: Duet may have been switched meanwhile */
         duet_held[note] = 0;
         if (sus == 0u) {
             duet_rel_ms[note] = 0;
@@ -1169,7 +1176,6 @@ static void transport_start(void)
     clear_all_notes_locked();
     refresh_section_locked();
     reset_pass_feedback_locked();
-    total_mistakes = 0;
     cur_streak = 0;
     celebrate_step = 0;
     celebrate_ms = 0;
@@ -1246,6 +1252,7 @@ static void rec_stop_and_save(void)
     if (cnt > 0) {
         int ok = plat_store_save((uint32_t)(OBJ_REC0 + slot), &rec_slots[slot], sizeof rec_slots[slot]);
         cfg.song = (uint8_t)(REC_SONG_BASE + slot);
+        clear_song_stars(cfg.song);
         sec_idx = 0;
         grow_lvl = 0;
         f = lock_enter();
@@ -1270,6 +1277,7 @@ static void rec_clear_slot(uint8_t slot)
     rec_slots[slot].count = 0;
     refresh_section_locked();
     lock_leave(f);
+    clear_song_stars(REC_SONG_BASE + slot);
     plat_store_save((uint32_t)(OBJ_REC0 + slot), &rec_slots[slot], sizeof rec_slots[slot]);
     app_say("SLOT CLEARED", "");
     ui_need_redraw = 1;
@@ -1363,6 +1371,7 @@ static int engine_sysex(const uint8_t *p, uint32_t n)
             cs->durs[i] = dr;
         }
         plat_store_save((uint32_t)(OBJ_CUSTOM0 + bank), &custom_banks[bank], sizeof custom_banks[bank]);
+        clear_song_stars(CUSTOM_SONG_BASE + slot);
         cfg.song = (uint8_t)(CUSTOM_SONG_BASE + slot);
         cfg.tempo = cs->bpm;
         sec_idx = 0;
@@ -1387,6 +1396,7 @@ static int engine_sysex(const uint8_t *p, uint32_t n)
             custom_banks[bank].songs[idx].count = 0;
             plat_store_save((uint32_t)(OBJ_CUSTOM0 + bank), &custom_banks[bank], sizeof custom_banks[bank]);
         }
+        clear_song_stars(CUSTOM_SONG_BASE + slot);
         if (cfg.song == CUSTOM_SONG_BASE + slot)
             cfg.song = 0;
         refresh_section_locked();
@@ -1436,7 +1446,7 @@ static int engine_sysex(const uint8_t *p, uint32_t n)
         reply[pos++] = 0xF0u; reply[pos++] = 0x7Du; reply[pos++] = 'L'; reply[pos++] = 'K';
         reply[pos++] = 0x05u;
         reply[pos++] = (uint8_t)(stars.simon_best & 0x7Fu);
-        reply[pos++] = (uint8_t)(stars.best_streak & 0x7Fu);
+        reply[pos++] = (uint8_t)(stars.best_streak > 127u ? 127u : stars.best_streak);
         for (i = 0; i < TOTAL_SONGS && i < 64u; i++)
             reply[pos++] = (uint8_t)(stars.song_stars[i] & 0x03u);
         reply[pos++] = 0xF7u;
@@ -1462,9 +1472,6 @@ static void poll_midi_in(void)
         if (st == 0xF8u || st == 0xFEu)
             continue;
         touch_activity();
-        midi_in_count++;
-        midi_in_last_ms = plat_ms();
-        midi_in_last_port = (uint8_t)(port < NPORTS ? port : 0);
 
         /* Ch 16 (index 15): remote FM-1 panel buttons & knobs over USB / Bluetooth MIDI */
         if (ch == MIDI_CTL_CH) {
@@ -1479,9 +1486,7 @@ static void poll_midi_in(void)
                 }
             } else if (hi == 0xB0u && d1 == 64u) {
                 uint32_t f = lock_enter();
-                ext_cc64 = (uint8_t)(d2 >= 64u);
-                eas_raw(0xB0u, 64u, d2);
-                eas_raw(0xB3u, 64u, d2);
+                sustain_pedal_locked(d2);
                 lock_leave(f);
             }
             continue;
@@ -1507,9 +1512,7 @@ static void poll_midi_in(void)
         } else if (hi == 0xB0u) {
             if (d1 == 64u) {
                 uint32_t f = lock_enter();
-                ext_cc64 = (uint8_t)(d2 >= 64u);
-                eas_raw(0xB0u, 64u, d2);
-                eas_raw(0xB3u, 64u, d2);
+                sustain_pedal_locked(d2);
                 lock_leave(f);
             } else if (d1 == 120u || d1 == 123u) {
                 clear_all_notes();
