@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LITTLEKEYS: Little Keys Manual</title>
+<meta name="description" content="Little Keys Manual for LITTLEKEYS, a firmware for the M-VAVE FM-1.">
+<style>
+/* paper and ink: warm white paper, ink-blue type, vermilion for what is played, mustard for asides; a shade of the
+   paper for code and callouts (CTL-1's; a firmware may restyle its site) */
+:root {
+  --paper: #fbf8f1; --sheet: #efe9dc; --rule: #ddd4c2; --ink: #1e2b5a; --muted: #5d6585;
+  --hot: #e5482e; --hot-t: #f8d3c9; --cool: #d9a21b; --cool-t: #f5e4b8;
+  --hot-ink: #c23a22;                                 /* the vermilion as text: 4.5:1 on the paper */
+  color-scheme: light;
+}
+body {
+  background: var(--paper); color: var(--ink); margin: 0;
+  font: 400 17px/1.6 "Helvetica Neue", Helvetica, Arial, sans-serif;
+  padding-inline: 16px; padding-block: 32px 64px;
+}
+main { max-width: 46rem; margin: 0 auto; }
+.page > .site { max-width: 46rem; margin-inline: auto; }
+main:focus { outline: none; }
+h1, h2, h3 { font-family: inherit; text-wrap: balance; line-height: 1.2; }
+h1 { font-size: 2.2rem; font-weight: 700; margin: 0 0 .4rem; letter-spacing: .02em; }
+h2 { font-size: 1.3rem; font-weight: 700; margin: 3rem 0 .8rem; padding-top: .8rem; border-top: 2px solid var(--ink); }
+h2 .num { color: var(--hot); margin-right: .5em; font-variant-numeric: tabular-nums; }
+h3 { font-size: 1.1rem; font-weight: 700; margin: 2rem 0 .5rem; }
+p, li { max-width: 65ch; }
+p { margin: 0 0 1rem; }
+ul, ol { padding-left: 1.3rem; margin: 0 0 1rem; }
+li { margin: .2rem 0; }
+li::marker { color: var(--hot); }
+strong { font-weight: 700; }
+a { color: var(--ink); text-decoration-color: var(--hot); text-decoration-thickness: 2px; text-underline-offset: 3px; }
+a:hover { background: var(--hot-t); }
+:focus-visible { outline: 3px solid var(--hot-ink); outline-offset: 2px; }
+.skip { position: absolute; left: 16px; top: -100px; background: var(--ink); color: var(--paper); padding: 8px 14px; border-radius: 0 0 6px 6px; z-index: 1; }
+.skip:focus { top: 0; }
+code, pre { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .86em; }
+code { background: var(--sheet); padding: .08em .35em; border-radius: 3px; }
+pre { background: var(--sheet); border-radius: 6px; padding: 14px 16px; overflow-x: auto; line-height: 1.45; margin: 0 0 1.2rem; }
+pre code { background: none; padding: 0; font-size: inherit; }
+hr { display: none; }
+.table { overflow-x: auto; margin: 0 0 1.3rem; }
+table { border-collapse: collapse; width: 100%; font-size: .95rem; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; vertical-align: top; padding: .45rem .7rem .45rem 0; border-bottom: 1px solid var(--rule); }
+th { font-weight: 700; text-transform: uppercase; letter-spacing: .06em; font-size: .78rem; color: var(--muted); border-bottom: 2px solid var(--ink); }
+td:first-child { white-space: nowrap; }
+.lede { margin-bottom: 1.6rem; }
+.status { background: var(--sheet); border-radius: 6px; padding: 12px 16px; }
+.status p { margin: 0; }
+.site { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem 1.2rem; margin: 0 0 1.6rem; padding-bottom: .5rem; border-bottom: 2px solid var(--ink); }
+.site .home { font-size: 1.1rem; font-weight: 700; letter-spacing: .04em; color: var(--ink); text-decoration: none; }
+.site .home:hover { color: var(--hot-ink); background: none; }
+.site nav { margin-left: auto; display: flex; flex-wrap: wrap; gap: .2rem 1rem; font-size: .92rem; }
+.site nav a { color: var(--ink); text-underline-offset: 3px; }
+.site nav a[aria-current] { text-decoration: none; color: var(--hot-ink); }
+a.home { color: inherit; text-decoration: none; }
+a.home:hover { background: none; color: var(--hot-ink); }
+main > a.home { display: inline-block; font-size: .9rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); margin: 0 0 .4rem; }
+.callout { border-left: 4px solid var(--cool); background: var(--cool-t); padding: 10px 16px; margin: 0 0 1.2rem; max-width: 65ch; border-radius: 0 6px 6px 0; }
+.callout p { margin: 0; }
+details { background: var(--sheet); border-radius: 6px; padding: 0 16px; margin: 0 0 1.2rem; }
+details > summary { cursor: pointer; padding: 10px 0; }
+details[open] > summary { margin-bottom: .4rem; }
+details > :last-child { margin-bottom: 1rem; }
+.swatch { display: inline-block; width: .7em; height: .7em; margin-right: .4em; vertical-align: .02em; }
+nav.contents ol { columns: 2 14rem; column-gap: 2rem; padding-left: 1.3rem; }
+.figs { display: flex; flex-wrap: wrap; gap: 20px; margin: .4rem 0 1.6rem; }
+figure { margin: 0; flex: 0 1 auto; }
+figure img { display: block; max-width: 100%; height: auto; }
+figure.shot img { width: 300px; image-rendering: pixelated; border-radius: 4px; box-shadow: 0 0 0 1px var(--rule); }
+figure.wide { flex-basis: 100%; }
+figure.wide img { width: 100%; }
+figcaption { color: var(--muted); font-size: .88rem; margin-top: .4rem; max-width: 300px; }
+figure.wide figcaption { max-width: none; }
+nav.contents li { break-inside: avoid; }
+@media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+</style>
+</head>
+<body>
+<a class="skip" href="#content">Skip to content</a>
+<div class="page">
+<main id="content" tabindex="-1">
+<a class="home" href="../">LITTLEKEYS</a>
+<h1>Little Keys Manual</h1>
+<p>Complete reference for <strong>Little Keys</strong> on the M-VAVE FM-1 and the <a href="../emu/">online web app</a>.</p>
+<div class="figs"><figure class="shot"><img src="img/learn.png" alt="Learn Mode" loading="lazy"><figcaption>Learn Mode</figcaption></figure><figure class="shot"><img src="img/practice.png" alt="Practice &amp; Patterns" loading="lazy"><figcaption>Practice &amp; Patterns</figcaption></figure><figure class="shot"><img src="img/sustain.png" alt="Sound &amp; Sustain" loading="lazy"><figcaption>Sound &amp; Sustain</figcaption></figure><figure class="shot"><img src="img/echo.png" alt="Echo Your Turn" loading="lazy"><figcaption>Echo Your Turn</figcaption></figure></div>
+<hr>
+<h2 id="hardware-controls-reference">Hardware Controls Reference</h2>
+<h3 id="main-screen-home">Main Screen (<code>HOME</code>)</h3>
+<div class="table" tabindex="0" role="region" aria-label="Table: Main Screen (HOME) (Control, Function)"><table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody><tr><td><strong><code>PLAY</code></strong></td><td>Start / stop Learn, Demo, Echo, or Recording playback</td></tr><tr><td><strong><code>REC</code></strong></td><td>Arm recording (starts on first note) / stop and save to flash</td></tr><tr><td><strong><code>SELECT</code> / <code>K1</code></strong></td><td>Scroll songs (<code>1–22</code> built-in + <code>My Song 1–4</code> recordings)</td></tr><tr><td><strong><code>PRESETS</code> / <code>K2</code></strong></td><td>Switch voice (16 dry piano, keyboard, and mallet voices)</td></tr><tr><td><strong><code>K3</code></strong></td><td>Default Sustain hold after key release (<code>OFF</code>, <code>100ms</code> – <code>3.0s</code>)</td></tr><tr><td><strong><code>K4</code></strong></td><td>Tempo / Metronome BPM (<code>50 – 160 BPM</code>)</td></tr><tr><td><strong><code>SEL</code></strong></td><td>Cycle Mode: <strong><code>LEARN</code></strong> → <strong><code>DEMO</code></strong> → <strong><code>ECHO</code></strong> → <strong><code>FREE</code></strong></td></tr><tr><td><strong><code>ALGORITHM</code></strong></td><td>Prev / Next <strong>Section</strong> when pattern size ≠ <code>FULL</code>; otherwise cycles Mode</td></tr><tr><td><strong><code>ENV</code></strong></td><td>Toggle <strong>Memorize Mode</strong> (hides keys; wrong key reveals right key!)</td></tr><tr><td><strong><code>LFO</code></strong></td><td>Toggle <strong>Woodblock Metronome</strong> (accented 4/4 click + beat LED)</td></tr><tr><td><strong><code>ARP</code></strong></td><td>Open / close <strong>Practice &amp; Patterns</strong> page</td></tr><tr><td><strong><code>FX</code></strong></td><td>Open / close <strong>Sound &amp; Sustain</strong> page</td></tr><tr><td><strong><code>SEQ</code></strong></td><td>Open / close <strong>My Recordings</strong> page</td></tr><tr><td><strong><code>GLO</code></strong></td><td>Open / close <strong>Bluetooth MIDI</strong> page</td></tr><tr><td><strong><code>EDIT</code></strong></td><td>Toggle <strong><code>KID LOUD</code></strong> (fixed loud velocity) vs. <strong><code>DYNAMIC</code></strong> touch velocity</td></tr><tr><td><strong><code>OCT-</code> / <code>OCT+</code></strong></td><td>Shift keyboard octave (<code>-2 .. +2</code>; default <code>0</code> = <code>F3..G5</code>)</td></tr><tr><td><strong><code>SAVE</code></strong></td><td>Save all settings to flash (survives power-off)</td></tr></tbody></table></div>
+<h3 id="practice-patterns-page-arp">Practice &amp; Patterns Page (<code>ARP</code>)</h3>
+<div class="table" tabindex="0" role="region" aria-label="Table: Practice &amp; Patterns Page (ARP) (Control, Function)"><table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody><tr><td><strong><code>K1</code> / <code>SELECT</code> / <code>OCT-</code> / <code>OCT+</code></strong></td><td>Move to Previous / Next musical section (<code>S1/N .. SN/N</code>)</td></tr><tr><td><strong><code>K2</code> / <code>PRESETS</code></strong></td><td>Pattern Size: <strong><code>FULL</code></strong>, <strong><code>SHORT</code></strong> (3–5 notes), <strong><code>MED</code></strong> (1 phrase), <strong><code>LONG</code></strong> (2 phrases), <strong><code>GROW</code></strong> (auto short → long on clean passes)</td></tr><tr><td><strong><code>K3</code></strong></td><td>On-Time Rhythm Alert: <strong><code>OFF</code></strong>, <strong><code>EASY</code></strong> (±42%), <strong><code>STRICT</code></strong> (±24%)</td></tr><tr><td><strong><code>K4</code></strong></td><td>Tempo (<code>50–160 BPM</code>)</td></tr><tr><td><strong><code>SEL</code></strong></td><td>Toggle <strong>Repeat Pattern</strong> (<code>ON</code> loops section / repeats Echo; <code>OFF</code> stops once)</td></tr><tr><td><strong><code>ENV</code> / <code>LFO</code> / <code>PLAY</code></strong></td><td>Toggle Memorize, toggle Metronome, or Start/Stop right from this page</td></tr></tbody></table></div>
+<h3 id="sound-sustain-page-fx">Sound &amp; Sustain Page (<code>FX</code>)</h3>
+<div class="table" tabindex="0" role="region" aria-label="Table: Sound &amp; Sustain Page (FX) (Control, Function)"><table><thead><tr><th>Control</th><th>Function</th></tr></thead><tbody><tr><td><strong><code>K1</code></strong></td><td>Toggle <strong>Alert Sounds</strong> (<code>ON</code>/<code>OFF</code> for wrong-key conga &amp; off-beat claves cues)</td></tr><tr><td><strong><code>K2</code> / <code>PRESETS</code></strong></td><td>Switch piano/mallet voice</td></tr><tr><td><strong><code>K3</code></strong></td><td>Adjust Default Sustain (<code>OFF</code> .. <code>3.0s</code>)</td></tr><tr><td><strong><code>SEL</code></strong></td><td>Toggle <strong>Next-Key Dim Hint</strong> (<code>ON</code>/<code>OFF</code>)</td></tr></tbody></table></div>
+<h3 id="recordings-seq-bluetooth-midi-glo">Recordings (<code>SEQ</code>) &amp; Bluetooth MIDI (<code>GLO</code>)</h3>
+<p>* <strong><code>SEQ</code>:</strong> <code>K1</code> selects slot <code>1–4</code>; <code>REC</code> records into that slot; <code>PLAY</code> plays it back with lit keys; <code>SEL</code> clears the slot. Recordings are saved automatically to flash and also appear at the end of the main song list so you can practice them in <code>LEARN</code> or <code>ECHO</code> mode! * <strong><code>GLO</code>:</strong> Shows Peripheral advertising status (<code>FM-1 XXXX</code>) and scans for nearby Bluetooth MIDI keyboards (Central mode). Turn <code>K1</code> to pick a device, press <code>SAVE</code> to connect, or press <code>SEL</code> to turn Bluetooth radio on/off.</p>
+<hr>
+<h2 id="led-guide">LED Guide</h2>
+<p>* <strong>Bright White Key LED:</strong> Current target key to press (or currently pressed / sounding key). * <strong>Mid White Key LED:</strong> Next upcoming key (when Next Hint is ON and Memorize is OFF). * <strong>Dim Key LEDs:</strong> Middle C (<code>C4</code>) and High C (<code>C5</code>) landmarks. * <strong><code>PLAY</code> Green LED:</strong> Active playback / learning. * <strong><code>PLAY</code> Red Flash:</strong> Wrong key pressed or off-beat timing alert (<code>TOO FAST!</code> / <code>TOO SLOW!</code>). * <strong><code>ENV</code> Lit:</strong> Memorize Mode is ON. * <strong><code>LFO</code> Pulsing:</strong> Metronome is ON (bright on beat 1, mid on beats 2–4). * <strong><code>ARP</code> Lit / Mid:</strong> Practice page open / Section pattern active.</p>
+<hr>
+<h2 id="22-built-in-songs-all-fit-on-f3-g5-at-octave-0">22 Built-In Songs (All Fit on <code>F3–G5</code> at Octave 0)</h2>
+<p>* <strong>EASY (3–4 notes):</strong> Hot Cross Buns, Rain Rain Go Away, Mary Had a Lamb, Baby Shark, Three Blind Mice * <strong>RHYME (5–6 notes):</strong> Twinkle Twinkle, ABC Song, Baa Baa Blk Sheep, Jingle Bells, London Bridge, Row Row Your Boat, Ode to Joy * <strong>FUN (1 octave):</strong> Old MacDonald, Wheels on the Bus, Itsy Bitsy Spider, Are You Sleeping, If You're Happy, Happy Birthday, Head &amp; Shoulders, Ring Around Rosie * <strong>BLK KEY (black keys only):</strong> Mary (Black Keys), Old Mac (Black)</p>
+<hr>
+<h2 id="midi-bluetooth-midi-protocol-usb-ble-online-app">MIDI &amp; Bluetooth MIDI Protocol (USB + BLE + Online App)</h2>
+<p>Little Keys separates musical performance from panel controls so external keyboards (like a <strong>CME Xkey 37 / Air</strong> or a stock FM-1) never accidentally move knobs or buttons:</p>
+<p>* <strong>Channels 1–15 (Musical Input &amp; Output):</strong> * Keys send/receive <strong>Note On / Off</strong> (Ch 1 out; any Ch 1–15 in). * <strong>CC 64:</strong> Sustain pedal (combines cleanly with Default Sustain). * <strong>Program Change (<code>0xC0</code>):</strong> Selects matching dry voice. * <strong>CC 120 / 123:</strong> All Sound / All Notes Off. * <strong>Channel 16 (FM-1 Panel Sync — Buttons, Encoders &amp; Master):</strong> * <strong>Note On/Off <code>0..13</code>:</strong> Panel buttons (<code>0 FX</code>, <code>1 SEL</code>, <code>2 ENV</code>, <code>3 LFO</code>, <code>4 EDIT</code>, <code>5 GLO</code>, <code>6 HOME</code>, <code>7 SAVE</code>, <code>8 ARP</code>, <code>9 SEQ</code>, <code>10 PLAY</code>, <code>11 REC</code>, <code>12 OCT-</code>, <code>13 OCT+</code>). * <strong>CC <code>16..22</code>:</strong> Relative encoders (<code>64 + delta</code>: <code>16 SELECT</code>, <code>17 ALGO</code>, <code>18 PRESET</code>, <code>19 K1</code>, <code>20 K2</code>, <code>21 K3</code>, <code>22 K4</code>). * <strong>CC <code>7</code>:</strong> Master volume knob (<code>0..127</code>).</p>
+<p>In the <a href="../emu/">online app</a>, connect an FM-1 over Web Bluetooth MIDI (or USB MIDI) and optionally plug in a second MIDI device like a <strong>CME Xkey</strong> at the same time — keys, knobs, and buttons stay synced, and external keyboards pass through to the FM-1 without echo loops or BLE aftertouch flooding.</p>
+<hr>
+<h2 id="compatibility-updating">Compatibility &amp; Updating</h2>
+<p>* <strong>Flash chips:</strong> Supports both <strong>Puya <code>P25Q80</code> (<code>0x856014</code>)</strong> and <strong>UC25HQ80 (<code>0xB36014</code>)</strong> in both the firmware and the Felucca update loader. * <strong>Other firmwares:</strong> Little Keys uses its own flash store layout (<code>LKY2</code> settings, <code>LKR1</code> recordings) and does not read projects or samples from other FM-1 firmwares. Upgrading from earlier Little Keys versions (<code>LKY1</code>) migrates your settings and keeps all 4 recordings intact.</p>
+</main>
+</div>
+</body>
+</html>
