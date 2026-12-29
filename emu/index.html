@@ -765,7 +765,7 @@ async function switchOn() {
     });
     // the app's own part of the page (APP_DIR/web/emu/app.js), if it has one: attach({ node, ac, status }), and
     // message(m) for the worklet's { type: "app" } messages
-    appPart = await import("./app.js?v=1.1").catch(() => null);
+    appPart = await import("./app.js").catch(() => null);
     if (appPart && appPart.attach) appPart.attach({ node, ac, status: (t) => showAlert(t) });
     node.port.postMessage({ type: "load", wasm, store: loadStore(), master }, [wasm]);
     await ready;
