@@ -7,8 +7,8 @@
   "tagline": "Light-up piano teacher with timing, memory and echo modes",
   "description": "Light-up piano teacher for the M-VAVE FM-1 with 22 kid-friendly songs, 16 dry piano and mallet voices, adjustable default sustain, wrong-key and on-time alerts, Memorize reveal-on-mistake mode, musical sections that grow from short to long patterns, Echo repeat mode, woodblock metronome, 4 flash recording slots, and full Bluetooth and USB MIDI.",
   "tags": ["synth", "sequencer", "general-midi"],
-  "install": "https://kids-fm1.harshly.org/install/",
-  "site": "https://kids-fm1.harshly.org/",
+  "install": "https://fm1.roomtolearn.org/install/",
+  "site": "https://fm1.roomtolearn.org/",
   "source": "https://github.com/hsingh23/fm1-littlekeys",
   "screenshot": "docs/img/card.png",
   "hardware": {

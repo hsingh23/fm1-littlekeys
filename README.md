@@ -2,10 +2,10 @@
 
 **Little Keys** turns the M-VAVE FM-1 into a toddler- and beginner-friendly light-up piano teacher — and also runs directly in your browser with full Web Bluetooth MIDI and USB MIDI support.
 
-* **Site & Kid Learning Guides:** https://kids-fm1.harshly.org/
-* **Play Online (Browser + Bluetooth & USB MIDI):** https://kids-fm1.harshly.org/emu/
-* **One-Click Web Installer:** https://kids-fm1.harshly.org/install/
-* **Full Manual:** https://kids-fm1.harshly.org/manual/
+* **Site & Kid Learning Guides:** https://fm1.roomtolearn.org/
+* **Play Online (Browser + Bluetooth & USB MIDI):** https://fm1.roomtolearn.org/emu/
+* **One-Click Web Installer:** https://fm1.roomtolearn.org/install/
+* **Full Manual:** https://fm1.roomtolearn.org/manual/
 
 ![Little Keys on FM-1](docs/img/card.png)
 
