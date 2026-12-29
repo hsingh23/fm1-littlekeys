@@ -7,5 +7,6 @@
   "cheat": "https://fm1.roomtolearn.org/manual/",
   "image": "docs/img/card.png",
   "color": "#FFCC38",
-  "sounds": "licensed: Sonivox EAS General MIDI wavetable bank, Apache-2.0"
+  "sounds": "licensed: Sonivox EAS General MIDI wavetable bank, Apache-2.0",
+  "verify": "hub-6d75257c"
 }
