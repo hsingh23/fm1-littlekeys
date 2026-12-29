@@ -59,6 +59,11 @@ void app_say(const char *a, const char *b)
     ui_say(a, b);
 }
 
+int app_sysex(const uint8_t *p, uint32_t n)
+{
+    return engine_sysex(p, n);
+}
+
 void app_splash(void)
 {
     lcd_fill(0, 0, 240, 240, BG_DARK);

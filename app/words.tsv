@@ -4,6 +4,8 @@ LITTLE KEYS	little keys
 LEARN	learn mode
 DEMO	demo mode
 ECHO	echo repeat
+FINISH	finish the line
+SIMON	simon says
 FREE	free play
 MEMORIZE	memorize
 METRONOME	metronome
@@ -16,6 +18,10 @@ VOICE	voice
 SONG	song
 REC	record
 TEMPO	tempo
+CHORDS	chords
+DUET	duet
+SLEEP	sleep
+STARS	stars
 BLE	bluetooth
 CONNECTED	connected
 SCANNING	scanning

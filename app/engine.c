@@ -1,15 +1,19 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Little Keys — Musical engine: dry Sonivox EAS piano, software default sustain,
- * 22-song Learn/Demo/Echo player with sections & progressive pattern growth,
- * wrong-key & timing alerts, Memorize reveal-on-mistake, woodblock metronome,
- * 4-slot flash recorder, and BLE/USB/TRS MIDI. */
+ * Little Keys v2.0 — Musical engine: dry & sculpted Sonivox EAS pianos, software default sustain,
+ * 22 built-in + 16 custom uploaded + 4 recorded songs, Learn/Demo/Echo/Finish-the-Line/Simon-Says,
+ * gentle backing chords, star progress, Duet companion voice for Xkey, woodblock metronome,
+ * SysEx song uploader & recording exporter, idle wave & auto-dim sleep timer. */
 
+#include "icons.h"
 #include "voices.h"
 #include "songs.h"
 
 config_t cfg;
-rec_slot_t rec_slots[NREC_SLOTS];
+rec_slot_t PLAT_POOL rec_slots[NREC_SLOTS];
+stars_t stars;
+custom_bank_t PLAT_POOL custom_banks[NCUSTOM_BANKS];
 uint8_t cfg_dirty;
+static uint8_t stars_dirty;
 
 /* Runtime playback states shared between main loop and 1 kHz app_tick() */
 enum {
@@ -20,77 +24,115 @@ enum {
     PLAY_ECHO_DEMO = 4,                  /* Echo: FM-1 plays pattern once */
     PLAY_ECHO_GAP = 5,                   /* Echo: short pause ("YOUR TURN!") */
     PLAY_ECHO_WAIT = 6,                  /* Echo: user repeats pattern */
-    PLAY_PASS_DONE = 7                   /* Brief pause before repeat / grow */
+    PLAY_PASS_DONE = 7,                  /* Brief pause before repeat / grow */
+    PLAY_FINISH_DEMO = 8,                /* Finish-the-Line: FM-1 plays phrase lead-in */
+    PLAY_FINISH_WAIT = 9,                /* Finish-the-Line: child plays the final punchline note! */
+    PLAY_SIMON_DEMO = 10,                /* Simon Says: watch & listen to sequence */
+    PLAY_SIMON_GAP = 11,                 /* Simon Says: brief breath */
+    PLAY_SIMON_WAIT = 12                 /* Simon Says: child repeats sequence */
 };
 enum { REC_OFF = 0, REC_ARMED = 1, REC_ACTIVE = 2 };
 enum { TIME_NONE = 0, TIME_GOOD = 1, TIME_EARLY = 2, TIME_LATE = 3 };
-enum { PASS_NONE = 0, PASS_DONE = 1, PASS_GREW = 2, PASS_RETRY = 3, PASS_YOUR_TURN = 4 };
+enum {
+    PASS_NONE = 0, PASS_DONE = 1, PASS_GREW = 2, PASS_RETRY = 3,
+    PASS_YOUR_TURN = 4, PASS_FINISH_IT = 5, PASS_SIMON_UP = 6, PASS_SIMON_OVER = 7,
+    PASS_STAR = 8
+};
 
 static volatile uint8_t in_tick;
 static volatile uint8_t synth_ok;
 
-/* Active note tracking for default sustain + LED display */
-static uint8_t note_held[128];           /* 1 if physically held by user / MIDI in */
-static uint16_t note_rel_ms[128];        /* ms remaining until delayed Note Off */
-static uint8_t demo_held[128];           /* 1 if currently sounded by demo/rec playback */
-static uint8_t ext_cc64;                 /* external sustain pedal state */
+/* Active note tracking for default sustain + sculpted layers + duet + backing chords */
+static uint8_t note_held[128];
+static uint16_t note_rel_ms[128];
+static uint8_t duet_held[128];
+static uint16_t duet_rel_ms[128];
+static uint8_t demo_held[128];
+static uint8_t chord_notes[3];
+static uint8_t chord_count;
+static uint16_t chord_rel_ms;
+static uint8_t ext_cc64;
 
 /* Playback, Section & Progressive Pattern state */
-static uint8_t play_state;               /* PLAY_* */
-static uint16_t play_step;               /* current note index (or rec event index in PLAY_REC_PLAY) */
-static uint8_t sec_idx;                  /* selected section index 0..sec_count-1 */
-static uint8_t grow_lvl;                 /* progressive growth level 0..3 (PAT_GROW) */
-static uint16_t sec_start;               /* active section start note (inclusive) */
-static uint16_t sec_end;                 /* active section end note (exclusive) */
-static uint8_t sec_count;                /* number of sections in current song & pat_size */
-static uint32_t play_timer_ms;           /* countdown ms to next demo/echo/rec event */
-static int16_t demo_cur_note = -1;       /* currently lit/sounding demo note */
-static uint16_t demo_gate_ms;            /* remaining gate time before demo note-off */
-static uint8_t celebrate_step;           /* 0 = idle, 1..5 = celebration chime */
+static uint8_t play_state;
+static uint16_t play_step;
+static uint8_t sec_idx;
+static uint8_t grow_lvl;
+static uint16_t sec_start;
+static uint16_t sec_end;
+static uint8_t sec_count;
+static uint16_t finish_phrase_end;       /* end index of current phrase in Finish-the-Line */
+static uint32_t play_timer_ms;
+static int16_t demo_cur_note = -1;
+static uint16_t demo_gate_ms;
+static uint8_t celebrate_step;
 static uint16_t celebrate_ms;
-static uint8_t pass_event;               /* PASS_* event for UI toast */
-static uint8_t pass_next_state;          /* next play_state after PLAY_PASS_DONE */
+static uint8_t pass_event;
+static uint8_t pass_next_state;
+static uint8_t last_earned_stars;
 
-/* Memorize, Wrong-Key, Correct-Flash & On-Time Alert state */
-static uint8_t mem_revealed;             /* 1 = right key revealed after wrong press in Memorize mode */
-static int16_t wrong_note = -1;          /* last wrong MIDI note pressed */
-static uint16_t wrong_flash_ms;          /* ms remaining for wrong-key red flash & banner */
-static uint16_t correct_flash_ms;        /* ms remaining for fast bright flash on correct key press */
-static uint16_t section_mistakes;        /* wrong key count in current pass */
-static uint16_t total_mistakes;          /* cumulative wrong keys since transport_start */
-static uint8_t timing_armed;             /* 1 = timing clock running for next expected note */
-static uint32_t step_anchor_ms;          /* plat_ms() when previous step was played */
-static uint32_t step_expected_ms;        /* expected ms until current step */
-static uint8_t late_alerted;             /* 1 = live late alert already fired for current step */
-static uint8_t timing_status;            /* TIME_NONE / TIME_GOOD / TIME_EARLY / TIME_LATE */
-static uint16_t timing_flash_ms;         /* ms remaining for timing badge on screen */
-static uint16_t timing_red_ms;           /* ms remaining for brief red PLAY LED flash on off-beat */
-static uint16_t section_on_time;         /* on-time note count in current pass */
-static uint16_t section_timing_misses;   /* early/late note count in current pass */
+/* Simon Says game state */
+static uint8_t simon_seq[SIMON_MAX_LEN];
+static uint8_t simon_len;
+static uint8_t simon_pos;
+static uint8_t simon_misses;
+static uint32_t simon_rng = 0x51A09C3Du;
+
+/* Memorize, Wrong-Key, Correct-Flash, Streak & On-Time Alert state */
+static uint8_t mem_revealed;
+static int16_t wrong_note = -1;
+static uint16_t wrong_flash_ms;
+static uint16_t correct_flash_ms;
+static uint16_t section_mistakes;
+static uint16_t total_mistakes;
+static uint16_t cur_streak;
+static uint8_t timing_armed;
+static uint32_t step_anchor_ms;
+static uint32_t step_expected_ms;
+static uint8_t late_alerted;
+static uint8_t timing_status;
+static uint16_t timing_flash_ms;
+static uint16_t timing_red_ms;
+static uint16_t section_on_time;
+static uint16_t section_timing_misses;
 
 /* Metronome state (Ch 10 woodblock + LFO LED beat pulse) */
-static uint32_t metro_ms;                /* ms remaining until next beat */
-static uint8_t metro_beat;               /* next beat index 0..3 */
-static uint8_t metro_cur_beat;           /* currently lit beat 0..3 */
-static uint16_t metro_led_ms;            /* ms remaining for LFO LED beat flash */
-static uint32_t metro_ticks;             /* total metronome beats fired (for host tests) */
+static uint32_t metro_ms;
+static uint8_t metro_beat;
+static uint8_t metro_cur_beat;
+static uint16_t metro_led_ms;
+static uint32_t metro_ticks;
 
 /* Recording state */
-static uint8_t rec_state;                /* REC_OFF / REC_ARMED / REC_ACTIVE */
-static uint32_t rec_last_ms;             /* plat_ms() of previous recorded event */
-static rec_slot_t rec_work;              /* working buffer while recording */
+static uint8_t rec_state;
+static uint32_t rec_last_ms;
+static rec_slot_t PLAT_POOL rec_work;
+
+/* Activity, Idle Wave & Auto-Dim Sleep state */
+static uint32_t last_activity_ms;
+static uint8_t is_asleep;
 
 /* Live MIDI / UI indicators + Ch 16 remote panel control (USB & Bluetooth MIDI) */
 static volatile uint32_t midi_in_count;
 static volatile uint32_t midi_in_last_ms;
 static volatile uint8_t midi_in_last_port;
-static uint32_t midi_btn_press;          /* pending virtual button presses from Ch 16 MIDI */
-static int32_t midi_enc_delta[NE];       /* pending virtual encoder detents from Ch 16 MIDI */
+static uint32_t midi_btn_press;
+static int32_t midi_enc_delta[NE];
 static int16_t last_played_note = -1;
 static uint8_t ui_need_redraw = 1;
 
 static uint32_t lock_enter(void) { return in_tick ? 0u : plat_lock(); }
 static void lock_leave(uint32_t f) { if (!in_tick) plat_unlock(f); }
+
+static void touch_activity(void)
+{
+    last_activity_ms = plat_ms();
+    if (is_asleep) {
+        is_asleep = 0;
+        plat_backlight(PLAT_BACKLIGHT_FULL);
+        ui_need_redraw = 1;
+    }
+}
 
 /* Low-level write to Sonivox EAS (must be called under lock or inside app_tick) */
 static void eas_raw(uint32_t st, uint32_t d1, uint32_t d2)
@@ -101,12 +143,48 @@ static void eas_raw(uint32_t st, uint32_t d1, uint32_t d2)
 
 static void apply_voice_locked(uint8_t voice_idx)
 {
-    uint8_t prog = VOICES[voice_idx % NVOICES].gm_prog;
-    eas_raw(0xC0u, prog, 0u);
-    eas_raw(0xB0u, 7u, 118u);            /* clean piano channel volume */
-    eas_raw(0xB0u, 91u, 0u);             /* reverb send = 0 */
-    eas_raw(0xB0u, 93u, 0u);             /* chorus send = 0 */
-    eas_raw(0xB9u, 7u, 110u);            /* Ch 10 percussion (metronome + alert cues) */
+    const piano_voice_t *v = &VOICES[voice_idx % NVOICES];
+    /* Ch 0: Main dry melody voice */
+    eas_raw(0xC0u, v->gm_prog, 0u);
+    eas_raw(0xB0u, 7u, v->flags == VFLAG_FELT ? 104u : 118u);
+    eas_raw(0xB0u, 74u, v->flags == VFLAG_FELT ? 42u : 64u); /* warm brightness for Felt Piano */
+    eas_raw(0xB0u, 91u, 0u);
+    eas_raw(0xB0u, 93u, 0u);
+
+    /* Ch 1: Gentle backing chord accompaniment (Soft Rhodes EP) */
+    eas_raw(0xC1u, 4u, 0u);
+    eas_raw(0xB1u, 7u, 62u);
+    eas_raw(0xB1u, 91u, 0u);
+    eas_raw(0xB1u, 93u, 0u);
+
+    /* Ch 2: Sculpted harmonic layer (Concert Grand shimmer / Toy Piano sparkle) */
+    if (v->flags == VFLAG_CONCERT) {
+        eas_raw(0xC2u, 1u, 0u);          /* Bright Piano layer */
+        eas_raw(0xB2u, 7u, 78u);
+        eas_raw(0xB2u, 10u, 82u);        /* slight stereo spread */
+    } else if (v->flags == VFLAG_TOY) {
+        eas_raw(0xC2u, 9u, 0u);          /* Glockenspiel sparkle layer */
+        eas_raw(0xB2u, 7u, 76u);
+        eas_raw(0xB2u, 10u, 64u);
+    } else {
+        eas_raw(0xC2u, v->gm_prog, 0u);
+        eas_raw(0xB2u, 7u, 0u);
+    }
+    eas_raw(0xB2u, 91u, 0u);
+    eas_raw(0xB2u, 93u, 0u);
+
+    /* Ch 3: Duet companion voice for external MIDI keyboards (CME Xkey) */
+    {
+        uint8_t dprog = (cfg.duet_mode >= 1u && cfg.duet_mode < NDUET_MODES)
+                        ? DUET_GM_PROGS[cfg.duet_mode - 1u] : 4u;
+        eas_raw(0xC3u, dprog, 0u);
+        eas_raw(0xB3u, 7u, 100u);
+        eas_raw(0xB3u, 91u, 0u);
+        eas_raw(0xB3u, 93u, 0u);
+    }
+
+    /* Ch 10 (index 9): Percussion (Woodblock metronome + Conga/Claves alerts) */
+    eas_raw(0xB9u, 7u, 110u);
     eas_raw(0xB9u, 91u, 0u);
     eas_raw(0xB9u, 93u, 0u);
 }
@@ -118,21 +196,99 @@ static void apply_voice(uint8_t voice_idx)
     lock_leave(f);
 }
 
+/* Sound/release main voice (handling Concert Grand / Felt / Toy Piano sculpting cleanly) */
+static void voice_note_on_locked(uint8_t note, uint8_t vel)
+{
+    const piano_voice_t *v = &VOICES[cfg.voice % NVOICES];
+    uint8_t v0 = vel;
+    if (v->flags == VFLAG_FELT)
+        v0 = (uint8_t)((vel * 68u) / 100u);
+    eas_raw(0x90u, note, v0);
+    if (v->flags == VFLAG_CONCERT) {
+        eas_raw(0x92u, note, (uint8_t)((vel * 65u) / 100u));
+    } else if (v->flags == VFLAG_TOY) {
+        uint8_t hi = (uint8_t)(note + 12u <= 108u ? note + 12u : note);
+        eas_raw(0x92u, hi, (uint8_t)((vel * 55u) / 100u));
+    }
+}
+
+static void voice_note_off_locked(uint8_t note)
+{
+    eas_raw(0x80u, note, 0u);
+    eas_raw(0x82u, note, 0u);
+    if (note + 12u <= 108u)
+        eas_raw(0x82u, (uint8_t)(note + 12u), 0u);
+}
+
+/* Gentle backing chord accompaniment on Ch 1 */
+static void clear_chord_locked(void)
+{
+    uint8_t i;
+    for (i = 0; i < chord_count; i++)
+        eas_raw(0x81u, chord_notes[i], 0u);
+    chord_count = 0;
+    chord_rel_ms = 0;
+}
+
+static void play_backing_chord_locked(uint8_t melody_note)
+{
+    uint8_t pc = (uint8_t)(melody_note % 12u);
+    uint8_t root = 48u;                  /* C3 */
+    uint8_t third = 52u;                 /* E3 */
+    uint8_t fifth = 55u;                 /* G3 */
+    if (!cfg.chords)
+        return;
+    clear_chord_locked();
+    /* Black-key pentatonic songs use lush F# major / C# major backing chords */
+    if (pc == 1u || pc == 3u || pc == 6u || pc == 8u || pc == 10u) {
+        if (pc == 1u || pc == 8u) {      /* C# / G# -> C# major */
+            root = 49u; third = 53u; fifth = 56u;
+        } else {                         /* F# / A# / D# -> F# major */
+            root = 42u; third = 46u; fifth = 49u;
+        }
+    } else {
+        /* C major diatonic harmony */
+        if (pc == 5u || pc == 9u) {      /* F / A -> F major */
+            root = 41u; third = 45u; fifth = 48u;
+        } else if (pc == 2u || pc == 11u) { /* D / B -> G major */
+            root = 43u; third = 47u; fifth = 50u;
+        } else {                         /* C / E / G -> C major */
+            root = 48u; third = 52u; fifth = 55u;
+        }
+    }
+    chord_notes[0] = root;
+    chord_notes[1] = third;
+    chord_notes[2] = fifth;
+    chord_count = 3;
+    eas_raw(0x91u, root, 56u);
+    eas_raw(0x91u, third, 50u);
+    eas_raw(0x91u, fifth, 52u);
+    chord_rel_ms = 720u;
+}
+
 static void clear_all_notes_locked(void)
 {
     uint32_t i;
     for (i = 0; i < 128u; i++) {
         if (note_held[i] || note_rel_ms[i] || demo_held[i])
-            eas_raw(0x80u, i, 0u);
+            voice_note_off_locked((uint8_t)i);
+        if (duet_held[i] || duet_rel_ms[i])
+            eas_raw(0x83u, i, 0u);
         note_held[i] = 0;
         note_rel_ms[i] = 0;
+        duet_held[i] = 0;
+        duet_rel_ms[i] = 0;
         demo_held[i] = 0;
     }
+    clear_chord_locked();
     demo_cur_note = -1;
     demo_gate_ms = 0;
     ext_cc64 = 0;
     eas_raw(0xB0u, 64u, 0u);
     eas_raw(0xB0u, 123u, 0u);
+    eas_raw(0xB1u, 123u, 0u);
+    eas_raw(0xB2u, 123u, 0u);
+    eas_raw(0xB3u, 123u, 0u);
 }
 
 static void clear_all_notes(void)
@@ -162,10 +318,37 @@ static void metronome_reset_locked(void)
     metro_led_ms = 0;
 }
 
-/* --- Song / Recording helpers --- */
+/* --- Song / Custom Song / Recording helpers --- */
+static int song_is_custom(uint8_t song_idx)
+{
+    return song_idx >= CUSTOM_SONG_BASE && song_idx < REC_SONG_BASE;
+}
+
 static int song_is_rec(uint8_t song_idx)
 {
-    return song_idx >= NSONGS && song_idx < TOTAL_SONGS;
+    return song_idx >= REC_SONG_BASE && song_idx < TOTAL_SONGS;
+}
+
+static const custom_song_t *custom_song_get(uint8_t cslot)
+{
+    if (cslot >= NCUSTOM_SONGS)
+        return 0;
+    const custom_bank_t *b = &custom_banks[cslot / NCUSTOM_PER_BANK];
+    if (b->magic != CUST_MAGIC)
+        return 0;
+    return &b->songs[cslot % NCUSTOM_PER_BANK];
+}
+
+static uint16_t custom_song_count_used(void)
+{
+    uint16_t n = 0;
+    uint8_t i;
+    for (i = 0; i < NCUSTOM_SONGS; i++) {
+        const custom_song_t *c = custom_song_get(i);
+        if (c && c->count > 0)
+            n++;
+    }
+    return n;
 }
 
 static uint16_t rec_note_on_count(uint8_t slot)
@@ -195,7 +378,6 @@ static int16_t rec_nth_note_on(uint8_t slot, uint16_t idx)
     return -1;
 }
 
-/* Expected ms gap between note-on `idx` and note-on `idx+1` in a recorded slot */
 static uint32_t rec_step_dur_ms(uint8_t slot, uint16_t idx)
 {
     uint16_t i, n = 0;
@@ -225,8 +407,12 @@ static uint16_t song_step_count(uint8_t song_idx)
 {
     if (song_idx < NSONGS)
         return SONGS[song_idx].count;
+    if (song_is_custom(song_idx)) {
+        const custom_song_t *c = custom_song_get((uint8_t)(song_idx - CUSTOM_SONG_BASE));
+        return c ? c->count : 0u;
+    }
     if (song_is_rec(song_idx))
-        return rec_note_on_count((uint8_t)(song_idx - NSONGS));
+        return rec_note_on_count((uint8_t)(song_idx - REC_SONG_BASE));
     return 0;
 }
 
@@ -237,8 +423,14 @@ static int16_t song_step_note(uint8_t song_idx, uint16_t step)
             return (int16_t)SONGS[song_idx].notes[step].note;
         return -1;
     }
+    if (song_is_custom(song_idx)) {
+        const custom_song_t *c = custom_song_get((uint8_t)(song_idx - CUSTOM_SONG_BASE));
+        if (c && step < c->count && step < CUSTOM_MAX_NOTES)
+            return (int16_t)c->notes[step];
+        return -1;
+    }
     if (song_is_rec(song_idx))
-        return rec_nth_note_on((uint8_t)(song_idx - NSONGS), step);
+        return rec_nth_note_on((uint8_t)(song_idx - REC_SONG_BASE), step);
     return -1;
 }
 
@@ -253,9 +445,28 @@ static uint32_t song_step_dur_ms(uint8_t song_idx, uint16_t step)
         }
         return eighth_ms * 2u;
     }
+    if (song_is_custom(song_idx)) {
+        const custom_song_t *c = custom_song_get((uint8_t)(song_idx - CUSTOM_SONG_BASE));
+        if (c && step < c->count && step < CUSTOM_MAX_NOTES) {
+            uint32_t dur = c->durs[step];
+            return eighth_ms * (dur ? dur : 2u);
+        }
+        return eighth_ms * 2u;
+    }
     if (song_is_rec(song_idx))
-        return rec_step_dur_ms((uint8_t)(song_idx - NSONGS), step);
+        return rec_step_dur_ms((uint8_t)(song_idx - REC_SONG_BASE), step);
     return eighth_ms * 2u;
+}
+
+static uint8_t song_icon_id(uint8_t song_idx)
+{
+    if (song_idx < NSONGS)
+        return SONGS[song_idx].icon < NICONS ? SONGS[song_idx].icon : ICON_NOTE;
+    if (song_is_custom(song_idx)) {
+        const custom_song_t *c = custom_song_get((uint8_t)(song_idx - CUSTOM_SONG_BASE));
+        return (c && c->icon < NICONS) ? c->icon : ICON_NOTE;
+    }
+    return ICON_MIC;
 }
 
 static uint32_t timing_tol_ms(uint32_t exp_ms)
@@ -276,8 +487,23 @@ static uint32_t timing_tol_ms(uint32_t exp_ms)
     return 0u;
 }
 
-/* --- Musical Section & Progressive Pattern Slicing --- */
+/* --- Musical Section, Phrase & Progressive Pattern Slicing --- */
 #define MAX_SHORT_SECS 24u
+
+static uint16_t song_next_phrase_end(uint8_t song_idx, uint16_t pos, uint16_t limit)
+{
+    uint8_t i;
+    if (song_idx < NSONGS && SONGS[song_idx].nphrases > 0) {
+        for (i = 0; i < SONGS[song_idx].nphrases; i++) {
+            uint16_t p = SONGS[song_idx].phrases[i];
+            if (p > pos)
+                return p < limit ? p : limit;
+        }
+        return limit;
+    }
+    /* Custom/recorded songs: 4-note phrases for Finish-the-Line */
+    return (pos + 4u < limit) ? (uint16_t)(pos + 4u) : limit;
+}
 
 static void compute_section_bounds(uint8_t song_idx, uint8_t pat_size, uint8_t grow,
                                    uint8_t *io_sec, uint16_t *out_s, uint16_t *out_e, uint8_t *out_n)
@@ -297,7 +523,6 @@ static void compute_section_bounds(uint8_t song_idx, uint8_t pat_size, uint8_t g
         return;
     }
 
-    /* 1. Gather musical phrase boundaries */
     if (song_idx < NSONGS && SONGS[song_idx].nphrases > 0) {
         np = SONGS[song_idx].nphrases;
         if (np > 8u) np = 8u;
@@ -313,7 +538,6 @@ static void compute_section_bounds(uint8_t song_idx, uint8_t pat_size, uint8_t g
         phr[np] = total;
     }
 
-    /* 2. Subdivide longer phrases (>5 notes) into bite-sized 3..5 note short patterns */
     for (i = 0; i < np && nsh < MAX_SHORT_SECS; i++) {
         uint16_t a = phr[i];
         uint16_t b = phr[i + 1u];
@@ -351,7 +575,6 @@ static void compute_section_bounds(uint8_t song_idx, uint8_t pat_size, uint8_t g
         nsh = 1;
     }
 
-    /* 3. Compute section slice based on pattern size */
     if (pat_size == PAT_FULL) {
         *io_sec = 0;
         *out_s = 0;
@@ -382,7 +605,6 @@ static void compute_section_bounds(uint8_t song_idx, uint8_t pat_size, uint8_t g
         *out_e = phr[p1];
         *out_n = nl;
     } else {
-        /* PAT_GROW: starts short at selected section and expands 1 -> 2 -> 4 -> ALL chunks */
         static const uint8_t SPAN[4] = {1, 2, 4, 24};
         uint8_t sp = SPAN[grow < 4u ? grow : 3u];
         uint8_t end_i;
@@ -411,8 +633,13 @@ static int16_t next_demo_note(void)
             return song_step_note(cfg.song, sec_start);
         return -1;
     }
+    if (play_state == PLAY_FINISH_DEMO) {
+        if (play_step < finish_phrase_end)
+            return song_step_note(cfg.song, play_step);
+        return -1;
+    }
     if (play_state == PLAY_REC_PLAY && song_is_rec(cfg.song)) {
-        uint8_t slot = (uint8_t)(cfg.song - NSONGS);
+        uint8_t slot = (uint8_t)(cfg.song - REC_SONG_BASE);
         const rec_slot_t *r = &rec_slots[slot];
         uint16_t i;
         for (i = play_step; i < r->count && i < REC_MAX_EVENTS; i++) {
@@ -421,6 +648,35 @@ static int16_t next_demo_note(void)
         }
     }
     return -1;
+}
+
+/* Current target note for any interactive play mode (Learn, Echo-Wait, Finish-Wait, Simon-Wait) */
+static int16_t active_target_note(void)
+{
+    if (play_state == PLAY_SIMON_WAIT) {
+        if (simon_pos < simon_len && simon_pos < SIMON_MAX_LEN)
+            return (int16_t)simon_seq[simon_pos];
+        return -1;
+    }
+    if (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT || play_state == PLAY_FINISH_WAIT)
+        return song_step_note(cfg.song, play_step);
+    return -1;
+}
+
+/* Simon Says random note picker (avoids 3 identical notes in a row) */
+static uint8_t simon_pick_note(void)
+{
+    static const uint8_t WHITE_POOL[6] = {N_C4, N_D4, N_E4, N_F4, N_G4, N_A4};
+    static const uint8_t BLACK_POOL[5] = {N_FS4, N_GS4, N_AS4, N_CS5, N_DS5};
+    int blk = (cfg.song < NSONGS && SONGS[cfg.song].icon == ICON_KEYS);
+    uint32_t x = simon_rng ^ (plat_ms() + 1u);
+    uint8_t pick;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    simon_rng = x ? x : 0x51A09C3Du;
+    pick = blk ? BLACK_POOL[x % 5u] : WHITE_POOL[x % 6u];
+    if (simon_len >= 2u && simon_seq[simon_len - 1u] == pick && simon_seq[simon_len - 2u] == pick)
+        pick = blk ? BLACK_POOL[(x + 1u) % 5u] : WHITE_POOL[(x + 1u) % 6u];
+    return pick;
 }
 
 static void reset_pass_feedback_locked(void)
@@ -449,8 +705,26 @@ static void song_title_text(uint8_t song_idx, char *dst, uint32_t max_len)
             i++;
         }
         dst[i] = 0;
+    } else if (song_is_custom(song_idx)) {
+        const custom_song_t *c = custom_song_get((uint8_t)(song_idx - CUSTOM_SONG_BASE));
+        if (c && c->count > 0 && c->title[0]) {
+            while (c->title[i] && i < 19u && i + 1u < max_len) {
+                dst[i] = c->title[i];
+                i++;
+            }
+            dst[i] = 0;
+        } else {
+            static const char CPFX[] = "Custom ";
+            while (CPFX[i] && i + 1u < max_len) { dst[i] = CPFX[i]; i++; }
+            if (i + 2u < max_len) {
+                uint8_t n = (uint8_t)(song_idx - CUSTOM_SONG_BASE + 1u);
+                if (n >= 10u) dst[i++] = (char)('0' + n / 10u);
+                dst[i++] = (char)('0' + n % 10u);
+            }
+            dst[i] = 0;
+        }
     } else {
-        uint8_t r = (uint8_t)(song_idx - NSONGS);
+        uint8_t r = (uint8_t)(song_idx - REC_SONG_BASE);
         uint16_t n = rec_note_on_count(r);
         static const char PFX[] = "My Song ";
         while (PFX[i] && i + 1u < max_len) {
@@ -478,7 +752,7 @@ static void rec_capture_locked(uint8_t note, uint8_t vel)
         return;
     if (rec_state == REC_ARMED) {
         if (vel == 0)
-            return;                      /* ignore stray note-offs before first note */
+            return;
         rec_state = REC_ACTIVE;
         rec_last_ms = plat_ms();
         rec_work.count = 0;
@@ -501,7 +775,31 @@ static void rec_capture_locked(uint8_t note, uint8_t vel)
     ui_need_redraw = 1;
 }
 
-/* --- Finish a Learn / Echo pass (called under lock) --- */
+/* --- Award 1..3 stars on song/section completion (saved in main loop via stars_dirty) --- */
+static void award_stars_locked(uint8_t song_idx, int full_done)
+{
+    uint8_t earned = 1u;
+    uint32_t tot_t = (uint32_t)section_on_time + (uint32_t)section_timing_misses;
+    if (!full_done || song_idx >= 64u)
+        return;
+    if (section_mistakes == 0u) {
+        if (cfg.memory_mode)
+            earned = 3u;
+        else if (tot_t == 0u || (uint32_t)section_on_time * 10u >= tot_t * 7u)
+            earned = 2u;
+    }
+    stars.total_completed++;
+    if (earned > stars.song_stars[song_idx]) {
+        stars.song_stars[song_idx] = earned;
+        last_earned_stars = earned;
+        stars_dirty = 1;
+    } else {
+        last_earned_stars = earned;
+        stars_dirty = 1;
+    }
+}
+
+/* --- Finish a Learn / Echo / Finish-the-Line pass (called under lock) --- */
 static void finish_play_pass_locked(void)
 {
     uint16_t total = song_step_count(cfg.song);
@@ -512,7 +810,10 @@ static void finish_play_pass_locked(void)
     late_alerted = 0;
     mem_revealed = 0;
 
-    if (cfg.pat_size == PAT_GROW) {
+    if (full_done)
+        award_stars_locked(cfg.song, 1);
+
+    if (cfg.pat_size == PAT_GROW && cfg.mode != MODE_FINISH) {
         if (section_mistakes == 0 && sec_end < total) {
             grow_lvl++;
             refresh_section_locked();
@@ -521,33 +822,34 @@ static void finish_play_pass_locked(void)
         } else if (section_mistakes > 0) {
             pass_event = PASS_RETRY;
         } else {
-            /* Completed full grown song cleanly! */
-            pass_event = PASS_DONE;
+            pass_event = PASS_STAR;
             if (cfg.loop_sec) {
                 grow_lvl = 0;
                 refresh_section_locked();
             }
         }
     } else if (section_mistakes == 0) {
-        pass_event = PASS_DONE;
+        pass_event = full_done ? PASS_STAR : PASS_DONE;
     } else {
         pass_event = PASS_RETRY;
     }
 
-    /* Celebration chime: full 4-note fanfare when finishing whole song cleanly, else gentle 2-note chime */
     if (section_mistakes == 0 && (full_done || grew)) {
         celebrate_step = 1;
         celebrate_ms = 220u;
     } else if (section_mistakes == 0) {
-        celebrate_step = 3;              /* quick 2-note ding */
+        celebrate_step = 3;
         celebrate_ms = 180u;
     }
 
     if (grew || cfg.loop_sec) {
         play_state = PLAY_PASS_DONE;
         play_timer_ms = (full_done && section_mistakes == 0) ? 950u : 650u;
-        pass_next_state = (cfg.mode == MODE_ECHO) ? PLAY_ECHO_DEMO : PLAY_LEARN;
+        pass_next_state = (cfg.mode == MODE_ECHO) ? PLAY_ECHO_DEMO :
+                          (cfg.mode == MODE_FINISH) ? PLAY_FINISH_DEMO : PLAY_LEARN;
         play_step = sec_start;
+        if (cfg.mode == MODE_FINISH)
+            finish_phrase_end = song_next_phrase_end(cfg.song, sec_start, sec_end);
     } else {
         play_state = PLAY_IDLE;
         play_step = sec_start;
@@ -555,33 +857,149 @@ static void finish_play_pass_locked(void)
     ui_need_redraw = 1;
 }
 
-/* --- Piano Note On / Off (with Default Sustain + Alerts + Memorize + Echo + Recording) --- */
-static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
+/* --- Piano Note On / Off (with Sculpted Voices, Chords, Alerts, Memorize, Finish, Simon, Duet, Rec) --- */
+static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8_t from_ext)
 {
     uint32_t f;
     uint32_t now = plat_ms();
+    int use_duet;
     if (note > 127u)
         return;
     if (vel == 0)
         vel = 100;
+    touch_activity();
     f = lock_enter();
+
+    use_duet = (from_ext && cfg.duet_mode > 0u);
+    if (use_duet) {
+        /* Duet mode: external keyboard (CME Xkey) plays warm companion voice on Ch 3 */
+        if (duet_held[note] || duet_rel_ms[note])
+            eas_raw(0x83u, note, 0u);
+        duet_held[note] = 1;
+        duet_rel_ms[note] = 0;
+        eas_raw(0x93u, note, vel);
+        last_played_note = (int16_t)note;
+        lock_leave(f);
+        ui_need_redraw = 1;
+        return;
+    }
+
     if (note_held[note] || note_rel_ms[note])
-        eas_raw(0x80u, note, 0u);        /* clean re-strike without voice buildup */
+        voice_note_off_locked(note);
     note_held[note] = 1;
     note_rel_ms[note] = 0;
-    eas_raw(0x90u, note, vel);
+    voice_note_on_locked(note, vel);
     rec_capture_locked(note, vel);
     last_played_note = (int16_t)note;
 
-    /* Active interactive play (LEARN or ECHO YOUR-TURN) */
-    if (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT) {
-        int16_t target = song_step_note(cfg.song, play_step);
+    /* 1. Simon Says interactive round */
+    if (play_state == PLAY_SIMON_WAIT) {
+        int16_t target = active_target_note();
         if (target >= 0 && (int16_t)note == target) {
-            /* RIGHT KEY! Trigger fast celebratory LED flash & evaluate rhythm timing if armed */
             wrong_flash_ms = 0;
             wrong_note = -1;
-            correct_flash_ms = 270u;     /* 3 rapid bright flashes (45ms on / 45ms off) */
+            correct_flash_ms = 270u;
             mem_revealed = 0;
+            cur_streak++;
+            if (cur_streak > stars.best_streak) {
+                stars.best_streak = (uint8_t)(cur_streak > 255u ? 255u : cur_streak);
+                stars_dirty = 1;
+            }
+            if (simon_pos == 0u || simon_pos + 1u == simon_len)
+                play_backing_chord_locked(note);
+            simon_pos++;
+            if (simon_pos >= simon_len) {
+                /* Round cleared! Update best score & add 1 more note! */
+                if (simon_len > stars.simon_best) {
+                    stars.simon_best = simon_len;
+                    stars_dirty = 1;
+                }
+                celebrate_step = 3;
+                celebrate_ms = 160u;
+                if (simon_len < SIMON_MAX_LEN) {
+                    simon_seq[simon_len] = simon_pick_note();
+                    simon_len++;
+                }
+                simon_pos = 0;
+                simon_misses = 0;
+                pass_event = PASS_SIMON_UP;
+                play_state = PLAY_PASS_DONE;
+                play_timer_ms = 680u;
+                pass_next_state = PLAY_SIMON_DEMO;
+            }
+            ui_need_redraw = 1;
+        } else if (target >= 0) {
+            wrong_note = (int16_t)note;
+            wrong_flash_ms = 700u;
+            cur_streak = 0;
+            section_mistakes++;
+            total_mistakes++;
+            simon_misses++;
+            mem_revealed = 1;            /* show the right key! */
+            alert_wrong_sound_locked();
+            if (simon_misses >= 3u) {
+                pass_event = PASS_SIMON_OVER;
+                simon_len = 1;
+                simon_pos = 0;
+                simon_misses = 0;
+                simon_seq[0] = simon_pick_note();
+                play_state = PLAY_PASS_DONE;
+                play_timer_ms = 900u;
+                pass_next_state = PLAY_SIMON_DEMO;
+            }
+            ui_need_redraw = 1;
+        }
+    }
+    /* 2. Finish-the-Line punchline note */
+    else if (play_state == PLAY_FINISH_WAIT) {
+        int16_t target = song_step_note(cfg.song, play_step);
+        if (target >= 0 && (int16_t)note == target) {
+            wrong_flash_ms = 0;
+            wrong_note = -1;
+            correct_flash_ms = 270u;
+            mem_revealed = 0;
+            cur_streak++;
+            play_backing_chord_locked(note);
+            play_step++;
+            if (play_step >= sec_end) {
+                finish_play_pass_locked();
+            } else {
+                /* Advance to next phrase lead-in! */
+                finish_phrase_end = song_next_phrase_end(cfg.song, play_step, sec_end);
+                play_state = PLAY_FINISH_DEMO;
+                play_timer_ms = 420u;
+            }
+            ui_need_redraw = 1;
+        } else if (target >= 0) {
+            wrong_note = (int16_t)note;
+            wrong_flash_ms = 700u;
+            cur_streak = 0;
+            section_mistakes++;
+            total_mistakes++;
+            if (cfg.memory_mode)
+                mem_revealed = 1;
+            alert_wrong_sound_locked();
+            ui_need_redraw = 1;
+        }
+    }
+    /* 3. Learn Mode & Echo Your-Turn */
+    else if (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT) {
+        int16_t target = song_step_note(cfg.song, play_step);
+        if (target >= 0 && (int16_t)note == target) {
+            uint16_t rel = (play_step >= sec_start) ? (uint16_t)(play_step - sec_start) : 0u;
+            wrong_flash_ms = 0;
+            wrong_note = -1;
+            correct_flash_ms = 270u;
+            mem_revealed = 0;
+            cur_streak++;
+            if (cur_streak > stars.best_streak) {
+                stars.best_streak = (uint8_t)(cur_streak > 255u ? 255u : cur_streak);
+                stars_dirty = 1;
+            }
+
+            /* Gentle backing chord on strong beats (every 3 notes, phrase start, or final note) */
+            if (rel == 0u || (rel % 3u) == 0u || play_step + 1u == sec_end)
+                play_backing_chord_locked(note);
 
             if (cfg.timing_mode != TIMING_OFF && timing_armed) {
                 uint32_t elapsed = now - step_anchor_ms;
@@ -606,7 +1024,6 @@ static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
                 }
             }
 
-            /* Prepare timing clock for the NEXT note before incrementing play_step */
             if (play_step + 1u < sec_end) {
                 step_expected_ms = song_step_dur_ms(cfg.song, play_step);
                 step_anchor_ms = now;
@@ -619,13 +1036,13 @@ static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
             }
             ui_need_redraw = 1;
         } else if (target >= 0) {
-            /* WRONG KEY! Sound alert, flash red, and reveal right key in Memorize mode! */
             wrong_note = (int16_t)note;
             wrong_flash_ms = 700u;
+            cur_streak = 0;
             section_mistakes++;
             total_mistakes++;
             if (cfg.memory_mode)
-                mem_revealed = 1;        /* show the right key we were supposed to play! */
+                mem_revealed = 1;
             alert_wrong_sound_locked();
             ui_need_redraw = 1;
         }
@@ -636,26 +1053,47 @@ static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
         plat_midi_send(0x09u | (0x90u << 8) | ((uint32_t)note << 16) | ((uint32_t)vel << 24), TO_USB | TO_BLE);
 }
 
-static void piano_note_off(uint8_t note, uint8_t send_midi)
+static void piano_note_on(uint8_t note, uint8_t vel, uint8_t send_midi)
+{
+    piano_note_on_ex(note, vel, send_midi, 0u);
+}
+
+static void piano_note_off_ex(uint8_t note, uint8_t send_midi, uint8_t from_ext)
 {
     uint32_t f;
     uint16_t sus;
     if (note > 127u)
         return;
     f = lock_enter();
+    sus = SUSTAIN_MS[cfg.sustain_idx < NSUSTAIN ? cfg.sustain_idx : DEFAULT_SUSTAIN_IDX];
+    if (from_ext && cfg.duet_mode > 0u) {
+        duet_held[note] = 0;
+        if (sus == 0u) {
+            duet_rel_ms[note] = 0;
+            eas_raw(0x83u, note, 0u);
+        } else {
+            duet_rel_ms[note] = sus;
+        }
+        lock_leave(f);
+        return;
+    }
     note_held[note] = 0;
     rec_capture_locked(note, 0);
-    sus = SUSTAIN_MS[cfg.sustain_idx < NSUSTAIN ? cfg.sustain_idx : DEFAULT_SUSTAIN_IDX];
     if (sus == 0u) {
         note_rel_ms[note] = 0;
-        eas_raw(0x80u, note, 0u);
+        voice_note_off_locked(note);
     } else {
-        note_rel_ms[note] = sus;         /* hold note cleanly for default sustain duration */
+        note_rel_ms[note] = sus;
     }
     lock_leave(f);
 
     if (send_midi)
         plat_midi_send(0x08u | (0x80u << 8) | ((uint32_t)note << 16), TO_USB | TO_BLE);
+}
+
+static void piano_note_off(uint8_t note, uint8_t send_midi)
+{
+    piano_note_off_ex(note, send_midi, 0u);
 }
 
 /* --- Transport controls (main loop) --- */
@@ -681,22 +1119,41 @@ static void transport_start(void)
     uint16_t n = song_step_count(cfg.song);
     if (rec_state != REC_OFF)
         return;
-    if (n == 0) {
+    if (cfg.mode != MODE_SIMON && n == 0) {
         app_say("EMPTY SLOT", "PRESS REC FIRST");
         return;
     }
+    touch_activity();
     f = lock_enter();
     clear_all_notes_locked();
     refresh_section_locked();
     reset_pass_feedback_locked();
     total_mistakes = 0;
+    cur_streak = 0;
     celebrate_step = 0;
     celebrate_ms = 0;
     pass_event = PASS_NONE;
     if (cfg.metronome)
         metronome_reset_locked();
 
-    if (cfg.mode == MODE_LEARN) {
+    if (cfg.mode == MODE_SIMON) {
+        simon_len = 1;
+        simon_pos = 0;
+        simon_misses = 0;
+        simon_seq[0] = simon_pick_note();
+        play_state = PLAY_SIMON_DEMO;
+        play_timer_ms = 120u;
+    } else if (cfg.mode == MODE_FINISH) {
+        play_step = sec_start;
+        finish_phrase_end = song_next_phrase_end(cfg.song, sec_start, sec_end);
+        if (finish_phrase_end <= sec_start + 1u) {
+            play_state = PLAY_FINISH_WAIT;
+            pass_event = PASS_FINISH_IT;
+        } else {
+            play_state = PLAY_FINISH_DEMO;
+            play_timer_ms = 20u;
+        }
+    } else if (cfg.mode == MODE_LEARN) {
         play_state = PLAY_LEARN;
         play_step = sec_start;
         play_timer_ms = 0;
@@ -721,6 +1178,7 @@ static void rec_start(void)
 {
     uint32_t f;
     transport_stop();
+    touch_activity();
     f = lock_enter();
     rec_work.magic = REC_MAGIC;
     rec_work.count = 0;
@@ -746,7 +1204,7 @@ static void rec_stop_and_save(void)
 
     if (cnt > 0) {
         int ok = plat_store_save((uint32_t)(OBJ_REC0 + slot), &rec_slots[slot], sizeof rec_slots[slot]);
-        cfg.song = (uint8_t)(NSONGS + slot);
+        cfg.song = (uint8_t)(REC_SONG_BASE + slot);
         sec_idx = 0;
         grow_lvl = 0;
         f = lock_enter();
@@ -776,6 +1234,179 @@ static void rec_clear_slot(uint8_t slot)
     ui_need_redraw = 1;
 }
 
+/* --- SysEx Companion Protocol (F0 7D 'L' 'K' <cmd> ... F7) --- */
+static int engine_sysex(const uint8_t *p, uint32_t n)
+{
+    uint8_t reply[256];
+    if (n < 4u || p[0] != 0x7Du || p[1] != 'L' || p[2] != 'K')
+        return 0;
+    touch_activity();
+
+    switch (p[3]) {
+    case 0x01u: {                        /* PING / INFO */
+        uint16_t cmask = 0;
+        uint8_t i;
+        uint32_t total_st = 0;
+        for (i = 0; i < NCUSTOM_SONGS; i++) {
+            const custom_song_t *c = custom_song_get(i);
+            if (c && c->count > 0)
+                cmask |= (uint16_t)(1u << i);
+        }
+        for (i = 0; i < TOTAL_SONGS && i < 64u; i++)
+            total_st += stars.song_stars[i];
+        reply[0] = 0xF0u; reply[1] = 0x7Du; reply[2] = 'L'; reply[3] = 'K'; reply[4] = 0x01u;
+        reply[5] = 2u;                   /* protocol v2 */
+        reply[6] = (uint8_t)(cmask & 0x7Fu);
+        reply[7] = (uint8_t)((cmask >> 7) & 0x7Fu);
+        reply[8] = (uint8_t)((cmask >> 14) & 0x03u);
+        for (i = 0; i < NREC_SLOTS; i++) {
+            uint16_t rn = rec_note_on_count(i);
+            reply[9u + i] = (uint8_t)(rn > 127u ? 127u : rn);
+        }
+        reply[13] = (uint8_t)(stars.simon_best & 0x7Fu);
+        reply[14] = (uint8_t)(total_st & 0x7Fu);
+        reply[15] = (uint8_t)((total_st >> 7) & 0x7Fu);
+        reply[16] = 0xF7u;
+        plat_sysex_send(reply, 17u);
+        return 1;
+    }
+    case 0x02u: {                        /* UPLOAD_SONG */
+        /* p[4]=slot(0..15), p[5]=bpm/2 (25..80 -> 50..160), p[6]=icon, p[7..22]=title[16], p[23]=count, p[24..]=note,dur pairs */
+        uint8_t slot, cnt, bank, idx, i;
+        uint32_t bpm;
+        custom_song_t *cs;
+        if (n < 26u)
+            return 1;
+        slot = p[4];
+        cnt = p[23];
+        if (slot >= NCUSTOM_SONGS || cnt == 0u || cnt > CUSTOM_MAX_NOTES)
+            return 1;
+        if (n < 24u + (uint32_t)cnt * 2u)
+            return 1;
+        bank = (uint8_t)(slot / NCUSTOM_PER_BANK);
+        idx = (uint8_t)(slot % NCUSTOM_PER_BANK);
+        transport_stop();
+        if (custom_banks[bank].magic != CUST_MAGIC) {
+            uint32_t j;
+            custom_banks[bank].magic = CUST_MAGIC;
+            for (j = 0; j < NCUSTOM_PER_BANK; j++)
+                custom_banks[bank].songs[j].count = 0;
+        }
+        cs = &custom_banks[bank].songs[idx];
+        bpm = (uint32_t)p[5] * 2u;
+        if (bpm < 50u) bpm = 50u;
+        if (bpm > 160u) bpm = 160u;
+        cs->bpm = (uint8_t)bpm;
+        cs->icon = (uint8_t)(p[6] < NICONS ? p[6] : ICON_NOTE);
+        cs->count = cnt;
+        for (i = 0; i < 16u; i++) {
+            uint8_t ch = p[7u + i];
+            cs->title[i] = (ch >= 32u && ch < 127u) ? (char)ch : 0;
+        }
+        cs->title[16] = 0;
+        /* Trim trailing spaces */
+        for (i = 16u; i > 0u; i--) {
+            if (cs->title[i - 1u] == ' ' || cs->title[i - 1u] == 0)
+                cs->title[i - 1u] = 0;
+            else
+                break;
+        }
+        for (i = 0; i < cnt; i++) {
+            uint8_t nt = p[24u + i * 2u];
+            uint8_t dr = p[25u + i * 2u];
+            if (nt < 53u) nt = 53u;
+            if (nt > 79u) nt = 79u;
+            if (dr < 1u) dr = 2u;
+            if (dr > 8u) dr = 8u;
+            cs->notes[i] = nt;
+            cs->durs[i] = dr;
+        }
+        plat_store_save((uint32_t)(OBJ_CUSTOM0 + bank), &custom_banks[bank], sizeof custom_banks[bank]);
+        cfg.song = (uint8_t)(CUSTOM_SONG_BASE + slot);
+        cfg.tempo = cs->bpm;
+        sec_idx = 0;
+        grow_lvl = 0;
+        refresh_section_locked();
+        app_say("SONG SAVED", cs->title[0] ? cs->title : "CUSTOM");
+        ui_need_redraw = 1;
+        reply[0] = 0xF0u; reply[1] = 0x7Du; reply[2] = 'L'; reply[3] = 'K';
+        reply[4] = 0x02u; reply[5] = slot; reply[6] = 0x00u; reply[7] = 0xF7u;
+        plat_sysex_send(reply, 8u);
+        return 1;
+    }
+    case 0x03u: {                        /* DELETE_SONG */
+        uint8_t slot, bank, idx;
+        if (n < 5u || p[4] >= NCUSTOM_SONGS)
+            return 1;
+        slot = p[4];
+        bank = (uint8_t)(slot / NCUSTOM_PER_BANK);
+        idx = (uint8_t)(slot % NCUSTOM_PER_BANK);
+        transport_stop();
+        if (custom_banks[bank].magic == CUST_MAGIC) {
+            custom_banks[bank].songs[idx].count = 0;
+            plat_store_save((uint32_t)(OBJ_CUSTOM0 + bank), &custom_banks[bank], sizeof custom_banks[bank]);
+        }
+        if (cfg.song == CUSTOM_SONG_BASE + slot)
+            cfg.song = 0;
+        refresh_section_locked();
+        app_say("SONG DELETED", "");
+        ui_need_redraw = 1;
+        reply[0] = 0xF0u; reply[1] = 0x7Du; reply[2] = 'L'; reply[3] = 'K';
+        reply[4] = 0x03u; reply[5] = slot; reply[6] = 0x00u; reply[7] = 0xF7u;
+        plat_sysex_send(reply, 8u);
+        return 1;
+    }
+    case 0x04u: {                        /* GET_REC (stream events of recording slot 0..3) */
+        uint8_t slot;
+        const rec_slot_t *r;
+        uint16_t total, chunk, nchunks, i;
+        if (n < 5u || p[4] >= NREC_SLOTS)
+            return 1;
+        slot = p[4];
+        r = &rec_slots[slot];
+        total = (r->magic == REC_MAGIC && r->count <= REC_MAX_EVENTS) ? r->count : 0u;
+        nchunks = total ? (uint16_t)((total + 31u) / 32u) : 1u;
+        for (chunk = 0; chunk < nchunks; chunk++) {
+            uint16_t start = (uint16_t)(chunk * 32u);
+            uint16_t end = (uint16_t)(start + 32u);
+            uint32_t pos = 0;
+            if (end > total) end = total;
+            reply[pos++] = 0xF0u; reply[pos++] = 0x7Du; reply[pos++] = 'L'; reply[pos++] = 'K';
+            reply[pos++] = 0x04u;
+            reply[pos++] = slot;
+            reply[pos++] = (uint8_t)chunk;
+            reply[pos++] = (uint8_t)nchunks;
+            reply[pos++] = (uint8_t)(r->voice < NVOICES ? VOICES[r->voice].gm_prog : 0u);
+            for (i = start; i < end; i++) {
+                uint16_t dt = r->ev[i].dt_ms;
+                reply[pos++] = (uint8_t)(dt & 0x7Fu);
+                reply[pos++] = (uint8_t)((dt >> 7) & 0x7Fu);
+                reply[pos++] = (uint8_t)((dt >> 14) & 0x03u);
+                reply[pos++] = (uint8_t)(r->ev[i].note & 0x7Fu);
+                reply[pos++] = (uint8_t)(r->ev[i].vel & 0x7Fu);
+            }
+            reply[pos++] = 0xF7u;
+            plat_sysex_send(reply, pos);
+        }
+        return 1;
+    }
+    case 0x05u: {                        /* GET_STARS */
+        uint32_t pos = 0, i;
+        reply[pos++] = 0xF0u; reply[pos++] = 0x7Du; reply[pos++] = 'L'; reply[pos++] = 'K';
+        reply[pos++] = 0x05u;
+        reply[pos++] = (uint8_t)(stars.simon_best & 0x7Fu);
+        reply[pos++] = (uint8_t)(stars.best_streak & 0x7Fu);
+        for (i = 0; i < TOTAL_SONGS && i < 64u; i++)
+            reply[pos++] = (uint8_t)(stars.song_stars[i] & 0x03u);
+        reply[pos++] = 0xF7u;
+        plat_sysex_send(reply, pos);
+        return 1;
+    }
+    default:
+        return 0;
+    }
+}
+
 /* --- Incoming MIDI from Bluetooth, USB, and TRS --- */
 static void poll_midi_in(void)
 {
@@ -789,12 +1420,12 @@ static void poll_midi_in(void)
         uint32_t ch = st & 0x0Fu;
         if (st == 0xF8u || st == 0xFEu)
             continue;
+        touch_activity();
         midi_in_count++;
         midi_in_last_ms = plat_ms();
         midi_in_last_port = (uint8_t)(port < NPORTS ? port : 0);
 
-        /* Ch 16 (index 15): remote FM-1 panel buttons & knobs over USB / Bluetooth MIDI
-         * (kept separate from Ch 1..15 so external keyboards like CME Xkey never collide!) */
+        /* Ch 16 (index 15): remote FM-1 panel buttons & knobs over USB / Bluetooth MIDI */
         if (ch == MIDI_CTL_CH) {
             if (hi == 0x90u && d2 > 0u && d1 < NB) {
                 midi_btn_press |= 1u << d1;
@@ -809,6 +1440,7 @@ static void poll_midi_in(void)
                 uint32_t f = lock_enter();
                 ext_cc64 = (uint8_t)(d2 >= 64u);
                 eas_raw(0xB0u, 64u, d2);
+                eas_raw(0xB3u, 64u, d2);
                 lock_leave(f);
             }
             continue;
@@ -816,14 +1448,14 @@ static void poll_midi_in(void)
 
         /* Ch 1..15: external MIDI keyboards (CME Xkey 37/Air, stock FM-1 V14/V15/V16, etc.) */
         if (hi == 0x90u && d2 > 0u) {
-            piano_note_on((uint8_t)d1, (uint8_t)d2, 0u);
+            piano_note_on_ex((uint8_t)d1, (uint8_t)d2, 0u, 1u);
         } else if (hi == 0x80u || (hi == 0x90u && d2 == 0u)) {
-            piano_note_off((uint8_t)d1, 0u);
+            piano_note_off_ex((uint8_t)d1, 0u, 1u);
         } else if (hi == 0xC0u) {
             uint32_t vi;
             uint8_t found = (uint8_t)(d1 % NVOICES);
             for (vi = 0; vi < NVOICES; vi++) {
-                if (VOICES[vi].gm_prog == d1) {
+                if (VOICES[vi].gm_prog == d1 && VOICES[vi].flags == VFLAG_PLAIN) {
                     found = (uint8_t)vi;
                     break;
                 }
@@ -836,6 +1468,7 @@ static void poll_midi_in(void)
                 uint32_t f = lock_enter();
                 ext_cc64 = (uint8_t)(d2 >= 64u);
                 eas_raw(0xB0u, 64u, d2);
+                eas_raw(0xB3u, 64u, d2);
                 lock_leave(f);
             } else if (d1 == 120u || d1 == 123u) {
                 clear_all_notes();
@@ -850,12 +1483,20 @@ void engine_tick_1khz(void)
     uint32_t i;
     uint32_t now = plat_ms();
 
-    /* 1. Per-note default sustain release countdowns */
+    /* 1. Per-note default sustain release countdowns (main voice + duet voice + backing chords) */
     for (i = 0; i < 128u; i++) {
         if (note_rel_ms[i] > 0u) {
             if (--note_rel_ms[i] == 0u && !note_held[i])
-                eas_raw(0x80u, i, 0u);
+                voice_note_off_locked((uint8_t)i);
         }
+        if (duet_rel_ms[i] > 0u) {
+            if (--duet_rel_ms[i] == 0u && !duet_held[i])
+                eas_raw(0x83u, i, 0u);
+        }
+    }
+    if (chord_rel_ms > 0u) {
+        if (--chord_rel_ms == 0u)
+            clear_chord_locked();
     }
 
     /* 2. Visual alert & celebratory flash countdowns */
@@ -878,7 +1519,7 @@ void engine_tick_1khz(void)
     if (timing_red_ms > 0u)
         timing_red_ms--;
 
-    /* 3. Woodblock Metronome (runs across Learn, Echo, Demo, Free, and Rec when enabled) */
+    /* 3. Woodblock Metronome */
     if (cfg.metronome) {
         if (metro_led_ms > 0u) {
             if (--metro_led_ms == 0u)
@@ -916,7 +1557,7 @@ void engine_tick_1khz(void)
         }
     }
 
-    /* 5. Celebration chime when finishing a song or growing a pattern */
+    /* 5. Celebration chime */
     if (celebrate_step > 0u) {
         static const uint8_t CHIME[4] = {N_C5, N_E5, N_G5, 84u};
         if (celebrate_ms > 0u) {
@@ -934,11 +1575,11 @@ void engine_tick_1khz(void)
         }
     }
 
-    /* 6. Auto-Play for DEMO and ECHO Listen-Phase (works on built-in songs & sectioned recs) */
-    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO) {
+    /* 6. Auto-Play for DEMO, ECHO Listen-Phase, and FINISH-THE-LINE Lead-In */
+    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_FINISH_DEMO) {
         if (demo_gate_ms > 0u) {
             if (--demo_gate_ms == 0u && demo_cur_note >= 0) {
-                eas_raw(0x80u, (uint32_t)demo_cur_note, 0u);
+                voice_note_off_locked((uint8_t)demo_cur_note);
                 demo_held[demo_cur_note] = 0;
                 demo_cur_note = -1;
                 ui_need_redraw = 1;
@@ -947,14 +1588,20 @@ void engine_tick_1khz(void)
         if (play_timer_ms > 0u) {
             play_timer_ms--;
         } else {
-            if (play_step >= sec_end) {
+            uint16_t stop_at = (play_state == PLAY_FINISH_DEMO)
+                               ? (uint16_t)(finish_phrase_end > 0u ? finish_phrase_end - 1u : 0u)
+                               : sec_end;
+            if (play_step >= stop_at) {
                 if (demo_cur_note >= 0) {
-                    eas_raw(0x80u, (uint32_t)demo_cur_note, 0u);
+                    voice_note_off_locked((uint8_t)demo_cur_note);
                     demo_held[demo_cur_note] = 0;
                     demo_cur_note = -1;
                 }
-                if (play_state == PLAY_ECHO_DEMO) {
-                    /* Demo finished once -> short breath -> YOUR TURN! */
+                if (play_state == PLAY_FINISH_DEMO) {
+                    /* Hand over to child for the final punchline note! */
+                    play_state = PLAY_FINISH_WAIT;
+                    pass_event = PASS_FINISH_IT;
+                } else if (play_state == PLAY_ECHO_DEMO) {
                     uint32_t bpm = cfg.tempo ? (uint32_t)cfg.tempo : 100u;
                     uint32_t gap = 60000u / bpm;
                     if (gap < 350u) gap = 350u;
@@ -964,7 +1611,6 @@ void engine_tick_1khz(void)
                     play_timer_ms = gap;
                     pass_event = PASS_YOUR_TURN;
                 } else if (cfg.loop_sec && cfg.pat_size != PAT_FULL) {
-                    /* Loop sectioned demo */
                     play_state = PLAY_PASS_DONE;
                     play_timer_ms = 550u;
                     pass_next_state = PLAY_DEMO;
@@ -978,13 +1624,16 @@ void engine_tick_1khz(void)
                 int16_t n = song_step_note(cfg.song, play_step);
                 uint32_t step_ms = song_step_dur_ms(cfg.song, play_step);
                 uint32_t gate = (step_ms * 82u) / 100u;
+                uint16_t rel = (play_step >= sec_start) ? (uint16_t)(play_step - sec_start) : 0u;
                 if (gate < 60u) gate = 60u;
                 if (demo_cur_note >= 0) {
-                    eas_raw(0x80u, (uint32_t)demo_cur_note, 0u);
+                    voice_note_off_locked((uint8_t)demo_cur_note);
                     demo_held[demo_cur_note] = 0;
                 }
                 if (n >= 0 && n < 128) {
-                    eas_raw(0x90u, (uint32_t)n, 104u);
+                    voice_note_on_locked((uint8_t)n, 104u);
+                    if (rel == 0u || (rel % 4u) == 0u)
+                        play_backing_chord_locked((uint8_t)n);
                     demo_held[n] = 1;
                     demo_cur_note = n;
                     demo_gate_ms = (uint16_t)(gate > 65000u ? 65000u : gate);
@@ -996,19 +1645,64 @@ void engine_tick_1khz(void)
         }
     }
 
-    /* 7. Echo gap -> hand over to player ("YOUR TURN!") */
-    if (play_state == PLAY_ECHO_GAP) {
+    /* 7. Simon Says Demo Phase */
+    if (play_state == PLAY_SIMON_DEMO) {
+        if (demo_gate_ms > 0u) {
+            if (--demo_gate_ms == 0u && demo_cur_note >= 0) {
+                voice_note_off_locked((uint8_t)demo_cur_note);
+                demo_held[demo_cur_note] = 0;
+                demo_cur_note = -1;
+                ui_need_redraw = 1;
+            }
+        }
         if (play_timer_ms > 0u) {
             play_timer_ms--;
+        } else if (simon_pos >= simon_len) {
+            if (demo_cur_note >= 0) {
+                voice_note_off_locked((uint8_t)demo_cur_note);
+                demo_held[demo_cur_note] = 0;
+                demo_cur_note = -1;
+            }
+            simon_pos = 0;
+            play_state = PLAY_SIMON_GAP;
+            play_timer_ms = 320u;
+            pass_event = PASS_YOUR_TURN;
+            ui_need_redraw = 1;
         } else {
-            reset_pass_feedback_locked();
-            play_state = PLAY_ECHO_WAIT;
-            play_step = sec_start;
+            uint8_t n = simon_seq[simon_pos];
+            uint32_t bpm = cfg.tempo ? (uint32_t)cfg.tempo : 100u;
+            uint32_t step_ms = 56000u / bpm;
+            if (step_ms < 280u) step_ms = 280u;
+            if (step_ms > 680u) step_ms = 680u;
+            if (demo_cur_note >= 0) {
+                voice_note_off_locked((uint8_t)demo_cur_note);
+                demo_held[demo_cur_note] = 0;
+            }
+            voice_note_on_locked(n, 108u);
+            demo_held[n] = 1;
+            demo_cur_note = (int16_t)n;
+            demo_gate_ms = (uint16_t)((step_ms * 75u) / 100u);
+            play_timer_ms = step_ms;
+            simon_pos++;
             ui_need_redraw = 1;
         }
     }
 
-    /* 8. Pass-done pause -> repeat pattern (or start newly grown pattern!) */
+    /* 8. Echo / Simon gap -> hand over to player ("YOUR TURN!") */
+    if (play_state == PLAY_ECHO_GAP || play_state == PLAY_SIMON_GAP) {
+        if (play_timer_ms > 0u) {
+            play_timer_ms--;
+        } else {
+            int was_simon = (play_state == PLAY_SIMON_GAP);
+            reset_pass_feedback_locked();
+            play_state = was_simon ? PLAY_SIMON_WAIT : PLAY_ECHO_WAIT;
+            play_step = sec_start;
+            simon_pos = 0;
+            ui_need_redraw = 1;
+        }
+    }
+
+    /* 9. Pass-done pause -> repeat pattern / grow / next Simon round */
     if (play_state == PLAY_PASS_DONE) {
         if (play_timer_ms > 0u) {
             play_timer_ms--;
@@ -1016,16 +1710,20 @@ void engine_tick_1khz(void)
             reset_pass_feedback_locked();
             play_state = pass_next_state;
             play_step = sec_start;
-            play_timer_ms = (play_state == PLAY_ECHO_DEMO || play_state == PLAY_DEMO) ? 10u : 0u;
+            simon_pos = 0;
+            if (play_state == PLAY_FINISH_DEMO)
+                finish_phrase_end = song_next_phrase_end(cfg.song, sec_start, sec_end);
+            play_timer_ms = (play_state == PLAY_ECHO_DEMO || play_state == PLAY_DEMO
+                             || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO) ? 20u : 0u;
             if (cfg.metronome && (play_state == PLAY_ECHO_DEMO || play_state == PLAY_DEMO))
                 metronome_reset_locked();
             ui_need_redraw = 1;
         }
     }
 
-    /* 9. Playback of saved full recording slot (exact captured timing + LEDs!) */
+    /* 10. Playback of saved full recording slot (exact captured timing + LEDs!) */
     if (play_state == PLAY_REC_PLAY && song_is_rec(cfg.song)) {
-        uint8_t slot = (uint8_t)(cfg.song - NSONGS);
+        uint8_t slot = (uint8_t)(cfg.song - REC_SONG_BASE);
         const rec_slot_t *r = &rec_slots[slot];
         if (play_timer_ms > 0u) {
             play_timer_ms--;
@@ -1033,11 +1731,11 @@ void engine_tick_1khz(void)
             while (play_step < r->count && play_step < REC_MAX_EVENTS) {
                 const rec_ev_t *ev = &r->ev[play_step];
                 if (ev->vel > 0u) {
-                    eas_raw(0x90u, ev->note, ev->vel);
+                    voice_note_on_locked(ev->note, ev->vel);
                     demo_held[ev->note] = 1;
                     demo_cur_note = (int16_t)ev->note;
                 } else {
-                    eas_raw(0x80u, ev->note, 0u);
+                    voice_note_off_locked(ev->note);
                     demo_held[ev->note] = 0;
                 }
                 play_step++;
@@ -1060,45 +1758,66 @@ void engine_tick_1khz(void)
     }
 }
 
-/* --- Settings & Recordings persistence --- */
+/* --- Settings, Stars, Custom Songs & Recordings persistence --- */
 static void config_defaults(void)
 {
     cfg.magic = CFG_MAGIC;
-    cfg.song = 0;                        /* Hot Cross Buns */
-    cfg.voice = 0;                       /* Grand Piano */
-    cfg.mode = MODE_LEARN;               /* Light-up Learn mode */
-    cfg.sustain_idx = DEFAULT_SUSTAIN_IDX; /* 500 ms */
-    cfg.tempo = 96;                      /* matches Hot Cross Buns default */
+    cfg.song = 0;
+    cfg.voice = 0;
+    cfg.mode = MODE_LEARN;
+    cfg.sustain_idx = DEFAULT_SUSTAIN_IDX;
+    cfg.tempo = 96;
     cfg.octave = 0;
-    cfg.ble_off = 0;                     /* Bluetooth MIDI ON by default */
-    cfg.touch_vel = 0;                   /* Consistent loud toddler velocity by default */
+    cfg.ble_off = 0;
+    cfg.touch_vel = 0;
     cfg.rec_slot = 0;
-    cfg.guide_next = 1;                  /* Dim LED preview on next key */
-    cfg.memory_mode = 0;                 /* Start with keys lit; toggle with ENV */
-    cfg.metronome = 0;                   /* Toggle with LFO */
-    cfg.timing_mode = TIMING_EASY;       /* Friendly rhythm timing alerts ON */
-    cfg.pat_size = PAT_FULL;             /* Full song default; switch to SHORT/MED/LONG/GROW via ARP */
-    cfg.loop_sec = 1;                    /* Repeat pattern after playing once */
-    cfg.wrong_sound = 1;                 /* Audio alert on wrong key / bad timing */
+    cfg.guide_next = 1;
+    cfg.memory_mode = 0;
+    cfg.metronome = 0;
+    cfg.timing_mode = TIMING_EASY;
+    cfg.pat_size = PAT_FULL;
+    cfg.loop_sec = 1;
+    cfg.wrong_sound = 1;
+    cfg.chords = 1;                      /* gentle backing chords ON */
+    cfg.color_stickers = 1;              /* rainbow sticker dots ON */
+    cfg.duet_mode = 0;                   /* OFF by default (external MIDI shares piano or switch to Duet) */
+    cfg.idle_anim = 1;                   /* gentle idle key wave ON */
+    cfg.sleep_idx = DEFAULT_SLEEP_IDX;   /* 5m auto-dim backlight */
+    cfg.rsv[0] = cfg.rsv[1] = cfg.rsv[2] = 0;
     cfg_dirty = 0;
 }
 
 static void config_load(void)
 {
     uint32_t i;
-    int loaded = (plat_store_load(OBJ_SETTINGS, &cfg, sizeof cfg) == (int)sizeof cfg);
-    if (loaded && cfg.magic == CFG_MAGIC_V1) {
-        /* Seamless upgrade from Little Keys v0/LKY1: keep existing settings, init new fields */
+    int got = plat_store_load(OBJ_SETTINGS, &cfg, sizeof cfg);
+    if (got >= 20 && cfg.magic == CFG_MAGIC_V1) {
         cfg.magic = CFG_MAGIC;
-        if (cfg.mode == 2u) cfg.mode = MODE_FREE; /* LKY1 MODE_FREE=2 -> LKY2 MODE_FREE=3 */
+        if (cfg.mode == 2u) cfg.mode = MODE_FREE;
         cfg.memory_mode = 0;
         cfg.metronome = 0;
         cfg.timing_mode = TIMING_EASY;
         cfg.pat_size = PAT_FULL;
         cfg.loop_sec = 1;
         cfg.wrong_sound = 1;
+        cfg.chords = 1;
+        cfg.color_stickers = 1;
+        cfg.duet_mode = 0;
+        cfg.idle_anim = 1;
+        cfg.sleep_idx = DEFAULT_SLEEP_IDX;
         cfg_dirty = 0;
-    } else if (!loaded || cfg.magic != CFG_MAGIC) {
+    } else if (got >= 20 && cfg.magic == CFG_MAGIC_V2) {
+        cfg.magic = CFG_MAGIC;
+        if (cfg.mode == 3u) cfg.mode = MODE_FREE;
+        if (cfg.song >= NSONGS && cfg.song < NSONGS + NREC_SLOTS)
+            cfg.song = (uint8_t)(REC_SONG_BASE + (cfg.song - NSONGS));
+        cfg.chords = 1;
+        cfg.color_stickers = 1;
+        cfg.duet_mode = 0;
+        cfg.idle_anim = 1;
+        cfg.sleep_idx = DEFAULT_SLEEP_IDX;
+        cfg_dirty = 0;
+    } else if (got != (int)sizeof cfg || cfg.magic != CFG_MAGIC) {
         config_defaults();
     } else {
         if (cfg.song >= TOTAL_SONGS) cfg.song = 0;
@@ -1117,8 +1836,14 @@ static void config_load(void)
         if (cfg.pat_size >= NPATS) cfg.pat_size = PAT_FULL;
         if (cfg.loop_sec > 1u) cfg.loop_sec = 1;
         if (cfg.wrong_sound > 1u) cfg.wrong_sound = 1;
+        if (cfg.chords > 1u) cfg.chords = 1;
+        if (cfg.color_stickers > 1u) cfg.color_stickers = 1;
+        if (cfg.duet_mode >= NDUET_MODES) cfg.duet_mode = 0;
+        if (cfg.idle_anim > 1u) cfg.idle_anim = 1;
+        if (cfg.sleep_idx >= NSLEEP) cfg.sleep_idx = DEFAULT_SLEEP_IDX;
         cfg_dirty = 0;
     }
+
     for (i = 0; i < NREC_SLOTS; i++) {
         if (plat_store_load((uint32_t)(OBJ_REC0 + i), &rec_slots[i], sizeof rec_slots[i])
                 != (int)sizeof rec_slots[i]
@@ -1129,8 +1854,33 @@ static void config_load(void)
             rec_slots[i].voice = 0;
         }
     }
+
+    if (plat_store_load(OBJ_STARS, &stars, sizeof stars) != (int)sizeof stars
+        || stars.magic != STARS_MAGIC) {
+        stars.magic = STARS_MAGIC;
+        stars.simon_best = 0;
+        stars.best_streak = 0;
+        stars.total_completed = 0;
+        for (i = 0; i < 64u; i++)
+            stars.song_stars[i] = 0;
+    }
+    stars_dirty = 0;
+
+    for (i = 0; i < NCUSTOM_BANKS; i++) {
+        if (plat_store_load((uint32_t)(OBJ_CUSTOM0 + i), &custom_banks[i], sizeof custom_banks[i])
+                != (int)sizeof custom_banks[i]
+            || custom_banks[i].magic != CUST_MAGIC) {
+            uint32_t j;
+            custom_banks[i].magic = 0;
+            for (j = 0; j < NCUSTOM_PER_BANK; j++)
+                custom_banks[i].songs[j].count = 0;
+        }
+    }
+
     sec_idx = 0;
     grow_lvl = 0;
+    last_activity_ms = plat_ms();
+    is_asleep = 0;
     refresh_section_locked();
 }
 
@@ -1140,4 +1890,12 @@ static int config_save(void)
     if (r == 0)
         cfg_dirty = 0;
     return r;
+}
+
+static void stars_flush_if_dirty(void)
+{
+    if (!stars_dirty)
+        return;
+    stars_dirty = 0;
+    plat_store_save(OBJ_STARS, &stars, sizeof stars);
 }

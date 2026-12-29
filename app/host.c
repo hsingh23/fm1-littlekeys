@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Host simulator checks for Little Keys (used by tests/piano.txt). */
+ * Host simulator checks for Little Keys v2.0 (used by tests/piano.txt). */
 
 int app_expect(const char *what, int *got)
 {
@@ -23,7 +23,7 @@ int app_expect(const char *what, int *got)
     else if (!strcmp(what, "step"))
         g = (int)play_step;
     else if (!strcmp(what, "target"))
-        g = (int)song_step_note(cfg.song, play_step);
+        g = (int)active_target_note();
     else if (!strcmp(what, "rec_state"))
         g = (int)rec_state;
     else if (!strcmp(what, "rec_notes"))
@@ -76,6 +76,35 @@ int app_expect(const char *what, int *got)
         g = (int)grow_lvl;
     else if (!strcmp(what, "loop_sec"))
         g = (int)cfg.loop_sec;
+    /* v2.0 checks */
+    else if (!strcmp(what, "chords"))
+        g = (int)cfg.chords;
+    else if (!strcmp(what, "color_stickers"))
+        g = (int)cfg.color_stickers;
+    else if (!strcmp(what, "duet_mode"))
+        g = (int)cfg.duet_mode;
+    else if (!strcmp(what, "idle_anim"))
+        g = (int)cfg.idle_anim;
+    else if (!strcmp(what, "sleep_idx"))
+        g = (int)cfg.sleep_idx;
+    else if (!strcmp(what, "asleep"))
+        g = (int)is_asleep;
+    else if (!strcmp(what, "simon_len"))
+        g = (int)simon_len;
+    else if (!strcmp(what, "simon_best"))
+        g = (int)stars.simon_best;
+    else if (!strcmp(what, "song_stars"))
+        g = (cfg.song < 64u) ? (int)stars.song_stars[cfg.song] : 0;
+    else if (!strcmp(what, "total_stars"))
+        g = (int)stars_total();
+    else if (!strcmp(what, "custom_count"))
+        g = (int)custom_song_count_used();
+    else if (!strcmp(what, "streak"))
+        g = (int)cur_streak;
+    else if (!strcmp(what, "best_streak"))
+        g = (int)stars.best_streak;
+    else if (!strcmp(what, "icon"))
+        g = (int)song_icon_id(cfg.song);
     else
         return 0;
     *got = g;
@@ -92,6 +121,12 @@ void app_host_reboot(void)
     rec_state = REC_OFF;
     celebrate_step = 0;
     pass_event = PASS_NONE;
+    simon_len = 0;
+    simon_pos = 0;
+    simon_misses = 0;
+    cur_streak = 0;
+    is_asleep = 0;
+    last_activity_ms = plat_ms();
     reset_pass_feedback_locked();
     metro_ticks = 0;
     clear_all_notes_locked();

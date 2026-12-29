@@ -1,4 +1,7 @@
-# End-to-end host simulator test for Little Keys (including alerts, memorize, metronome, sections, grow, echo)
+# End-to-end host simulator test for Little Keys v2.0
+# Tests: Icons, Rainbow Stickers, Learn/Demo/Echo/Finish-the-Line/Simon-Says, Backing Chords,
+# Stars persistence, 19 Voices (Concert/Felt/Toy), Duet Mode, SysEx Song Upload & Recording Export,
+# Alerts, Memorize, Metronome, Sections, Grow, and Ch 16 panel sync.
 wait 400
 shot 01-boot.png
 expect song 0
@@ -9,6 +12,11 @@ expect timing_mode 1
 expect memory_mode 0
 expect metronome 0
 expect pat_size 0
+expect chords 1
+expect color_stickers 1
+expect duet_mode 0
+expect idle_anim 1
+expect sleep_idx 2
 
 # 1. Start Learn Mode on Hot Cross Buns (96 BPM -> eighth=312ms, quarter=624ms: E4=64, D4=62, C4=60)
 tap PLAY
@@ -190,7 +198,9 @@ expect playing 4
 tap PLAY
 wait 30
 expect playing 0
-# Turn off metronome and reset to FULL + LEARN for remaining standard checks
+
+# 5. Test FINISH-THE-LINE (MODE_FINISH = 3)!
+# Turn off metronome, reset pattern to FULL, switch ECHO(2) -> FINISH(3)
 tap LFO
 wait 30
 expect metronome 0
@@ -203,33 +213,108 @@ tap HOME
 wait 30
 tap SEL
 wait 30
+expect mode 3
+# On Hot Cross Buns phrase 1 (E4, D4, C4): FM-1 auto-plays E4(624ms) + D4(624ms), then stops on C4 (step 2) = PLAY_FINISH_WAIT(9)!
+tap PLAY
+wait 100
+expect playing 8
+wait 1400
+expect playing 9
+expect step 2
+expect target 60
+shot 13-finish-line.png
+# Child pokes the final punchline key C4 (key 7) -> advances to phrase 2 lead-in (PLAY_FINISH_DEMO = 8)!
+key 7 down
+wait 40
+key 7 up
+wait 40
+expect playing 8
+expect step 3
+tap PLAY
+wait 30
+
+# 6. Test SIMON SAYS (MODE_SIMON = 4)!
+tap SEL
+wait 30
+expect mode 4
+tap PLAY
+wait 150
+expect playing 10
+expect simon_len 1
+wait 1200
+expect playing 12
+shot 14-simon-says.png
+tap PLAY
+wait 30
+# Return to LEARN mode: SIMON(4) -> FREE(5) -> LEARN(0)
+tap SEL
+wait 30
+expect mode 5
 tap SEL
 wait 30
 expect mode 0
 
-# 5. Switch song (Twinkle Twinkle = song 5) and Voice (Music Box = voice 9, GM 10)
+# 7. Test SysEx Custom Song Upload (slot 0: "My Tune", 100 BPM, 3 notes: E4, D4, C4) + Earn 2 Stars!
+# Header: F0 7D 4C 4B 02 <slot=0> <bpm/2=50=0x32> <icon=10=0x0A> <"My Tune         " (16 bytes)> <count=3> <64,2 62,2 60,4> F7
+sysex F0 7D 4C 4B 02 00 32 0A 4D 79 20 54 75 6E 65 20 20 20 20 20 20 20 20 20 03 40 02 3E 02 3C 04 F7
+wait 60
+expect_sysex F0 7D 4C 4B 02 00 00 F7
+expect custom_count 1
+expect song 22
+# Complete the 3-note custom song cleanly with good timing -> earns 2 Stars!
+tap PLAY
+wait 50
+expect playing 1
+key 11 down
+wait 40
+key 11 up
+wait 560
+key 9 down
+wait 40
+key 9 up
+wait 560
+key 7 down
+wait 40
+key 7 up
+wait 100
+expect song_stars 2
+expect total_stars 2
+tap PLAY
+wait 30
+# Return to song 0 (Hot Cross Buns)
+turn K1 -22
+wait 30
+expect song 0
+
+# 8. Switch song (Twinkle Twinkle = song 5) and Voice (Music Box = voice 12, GM 10)
 turn K1 5
 wait 30
 expect song 5
-turn K2 9
+turn K2 12
 wait 30
-expect voice 9
+expect voice 12
 wait 50
 expect gm_prog 10
 
-# 6. Adjust Default Sustain on FX page (K3 +2 -> 1000 ms)
+# 9. Adjust Default Sustain (K3 +2 -> 1000 ms) and toggle Backing Chords on FX page
 tap FX
 wait 40
 expect view 1
 turn K3 2
 wait 40
 expect sustain_ms 1000
+turn K4 1
+wait 40
+expect chords 0
+turn K4 1
+wait 40
+expect chords 1
 shot 03-fx-sustain.png
 tap HOME
 wait 30
 expect view 0
 
-# 7. Demo Mode (auto-play with current key FULL bright + next key HALF bright + audio)
+# 10. Demo Mode (auto-play with current key FULL bright + next key HALF bright + audio)
 tap SEL
 wait 30
 expect mode 1
@@ -245,7 +330,7 @@ tap PLAY
 wait 30
 expect playing 0
 
-# 8. Record a 3-note melody (C4, E4, G4), stop, verify saved to flash
+# 11. Record a 3-note melody (C4, E4, G4), stop, verify saved to flash + SysEx GET_REC export!
 tap REC
 wait 40
 expect rec_state 1
@@ -266,7 +351,13 @@ wait 50
 expect rec_state 0
 expect rec_notes 3
 
-# 9. Check Recordings view & Bluetooth MIDI view
+# Query PING & GET_STARS over SysEx
+sysex F0 7D 4C 4B 01 F7
+wait 40
+sysex F0 7D 4C 4B 05 F7
+wait 40
+
+# 12. Check Recordings view & Bluetooth/Duet view (enable Duet Rhodes on K2)
 tap SEQ
 wait 40
 expect view 2
@@ -275,11 +366,14 @@ shot 05-recordings.png
 tap GLO
 wait 40
 expect view 3
+turn K2 1
+wait 40
+expect duet_mode 1
 shot 06-bluetooth.png
 tap HOME
 wait 30
 
-# 10. Enable Memorize & Timing Strict, save settings, reboot, and verify persistence!
+# 13. Enable Memorize & Timing Strict, save settings, reboot, and verify full flash persistence!
 tap ENV
 wait 30
 tap ARP
@@ -294,13 +388,16 @@ wait 50
 expect dirty 0
 reboot
 wait 400
-expect voice 9
+expect voice 12
 expect sustain_ms 1000
 expect rec_notes 3
 expect memory_mode 1
 expect timing_mode 2
+expect duet_mode 1
+expect custom_count 1
+expect total_stars 2
 
-# 11. External MIDI input (simulating Xkey / stock FM-1 Ch 1 playing C4=60 + Ch 16 remote button/knob sync!)
+# 14. External MIDI input (simulating Xkey playing Duet companion + Ch 16 remote button/knob sync!)
 midi 90 3C 64
 wait 40
 expect last_note 60
@@ -321,4 +418,3 @@ expect tempo 104
 midi B0 16 42
 wait 40
 expect tempo 104
-

@@ -1,7 +1,10 @@
 /* SPDX-License-Identifier: MPL-2.0
- * Little Keys — Toddler-friendly 240x240 TFT UI & LED guide controller. */
+ * Little Keys v2.0 — Toddler-friendly 240x240 TFT UI & LED guide controller.
+ * Features: 12x12 pixel song icons, Rainbow key stickers, Star progress,
+ * Learn / Demo / Echo / Finish-the-Line / Simon Says / Free modes,
+ * Idle Wave attract animation, Auto-Dim sleep timer, Duet companion settings. */
 
-static const char *const MODE_NAMES[NMODES] = {"LEARN", "DEMO", "ECHO", "FREE"};
+static const char *const MODE_NAMES[NMODES] = {"LEARN", "DEMO", "ECHO", "FINISH", "SIMON", "FREE"};
 static const char *const PAT_NAMES[NPATS] = {"FULL", "SHORT", "MED", "LONG", "GROW"};
 static const char *const PAT_DESC[NPATS] = {"FULL SONG", "SHORT (3-5n)", "MED (PHRASE)", "LONG (2 PHR)", "GROW (AUTO)"};
 static const char *const TIMING_NAMES[NTIMING] = {"OFF", "EASY", "STRICT"};
@@ -15,6 +18,7 @@ static struct {
     char msg[2][26];
     uint32_t msg_until;
     uint32_t redraw_ms;
+    uint32_t idle_led_ms;
     int16_t last_master_cc;              /* last Ch 16 CC 7 sent (0..127, -1 uninit) */
     uint32_t last_master_ms;
 } ui;
@@ -80,6 +84,14 @@ static void note_label(int32_t note, char *b, uint32_t max_len)
     str_cat(b, max_len, oct);
 }
 
+static uint32_t stars_total(void)
+{
+    uint32_t i, tot = 0;
+    for (i = 0; i < TOTAL_SONGS && i < 64u; i++)
+        tot += stars.song_stars[i];
+    return tot;
+}
+
 void ui_say(const char *a, const char *b)
 {
     uint32_t i;
@@ -105,16 +117,32 @@ void ui_say(const char *a, const char *b)
 
 static void select_song(int32_t delta)
 {
-    int32_t s = ((int32_t)cfg.song + delta) % (int32_t)TOTAL_SONGS;
+    int32_t step = delta > 0 ? 1 : -1;
+    int32_t cnt = delta > 0 ? delta : -delta;
+    int32_t s = (int32_t)cfg.song;
     char title[26];
     uint32_t f;
-    if (s < 0)
-        s += (int32_t)TOTAL_SONGS;
+
+    while (cnt-- > 0) {
+        uint32_t guard = 0;
+        do {
+            s = (s + step) % (int32_t)TOTAL_SONGS;
+            if (s < 0)
+                s += (int32_t)TOTAL_SONGS;
+            guard++;
+        } while (song_is_custom((uint8_t)s) && song_step_count((uint8_t)s) == 0 && guard < TOTAL_SONGS);
+    }
+
     cfg.song = (uint8_t)s;
-    if (cfg.song < NSONGS)
+    if (cfg.song < NSONGS) {
         cfg.tempo = SONGS[cfg.song].default_bpm;
-    else
-        cfg.rec_slot = (uint8_t)(cfg.song - NSONGS);
+    } else if (song_is_custom(cfg.song)) {
+        const custom_song_t *cs = custom_song_get((uint8_t)(cfg.song - CUSTOM_SONG_BASE));
+        if (cs && cs->bpm >= 50u && cs->bpm <= 160u)
+            cfg.tempo = cs->bpm;
+    } else if (song_is_rec(cfg.song)) {
+        cfg.rec_slot = (uint8_t)(cfg.song - REC_SONG_BASE);
+    }
     f = lock_enter();
     sec_idx = 0;
     grow_lvl = 0;
@@ -123,7 +151,7 @@ static void select_song(int32_t delta)
     cfg_dirty = 1;
     if (play_state != PLAY_IDLE) {
         transport_stop();
-        if (song_step_count(cfg.song) > 0)
+        if (cfg.mode == MODE_SIMON || song_step_count(cfg.song) > 0)
             transport_start();
     }
     song_title_text(cfg.song, title, sizeof title);
@@ -179,7 +207,7 @@ static void cycle_mode(int32_t delta)
     cfg_dirty = 1;
     if (play_state != PLAY_IDLE) {
         transport_stop();
-        if (cfg.mode != MODE_FREE && song_step_count(cfg.song) > 0)
+        if (cfg.mode != MODE_FREE && (cfg.mode == MODE_SIMON || song_step_count(cfg.song) > 0))
             transport_start();
     }
     ui_say("MODE", MODE_NAMES[cfg.mode]);
@@ -201,7 +229,7 @@ static void select_pat_size(int32_t delta)
     lock_leave(f);
     if (play_state != PLAY_IDLE) {
         transport_stop();
-        if (cfg.mode != MODE_FREE && song_step_count(cfg.song) > 0)
+        if (cfg.mode != MODE_FREE && (cfg.mode == MODE_SIMON || song_step_count(cfg.song) > 0))
             transport_start();
     }
     ui_say("PATTERN", PAT_DESC[cfg.pat_size]);
@@ -228,7 +256,7 @@ static void select_section(int32_t delta)
     lock_leave(f);
     if (play_state != PLAY_IDLE) {
         transport_stop();
-        if (cfg.mode != MODE_FREE && song_step_count(cfg.song) > 0)
+        if (cfg.mode != MODE_FREE && (cfg.mode == MODE_SIMON || song_step_count(cfg.song) > 0))
             transport_start();
     }
     int_str((int32_t)(sec_idx + 1u), n1);
@@ -249,6 +277,29 @@ static void step_timing_mode(int32_t delta)
     cfg.timing_mode = (uint8_t)t;
     cfg_dirty = 1;
     ui_say("TIMING", TIMING_NAMES[cfg.timing_mode]);
+    ui_need_redraw = 1;
+}
+
+static void select_duet_mode(int32_t delta)
+{
+    int32_t d = ((int32_t)cfg.duet_mode + delta) % (int32_t)NDUET_MODES;
+    if (d < 0)
+        d += (int32_t)NDUET_MODES;
+    cfg.duet_mode = (uint8_t)d;
+    cfg_dirty = 1;
+    apply_voice(cfg.voice);
+    ui_say("DUET", DUET_NAMES[cfg.duet_mode]);
+    ui_need_redraw = 1;
+}
+
+static void step_sleep_idx(int32_t delta)
+{
+    int32_t s = ((int32_t)cfg.sleep_idx + delta) % (int32_t)NSLEEP;
+    if (s < 0)
+        s += (int32_t)NSLEEP;
+    cfg.sleep_idx = (uint8_t)s;
+    cfg_dirty = 1;
+    ui_say("SLEEP", SLEEP_NAMES[cfg.sleep_idx]);
     ui_need_redraw = 1;
 }
 
@@ -277,7 +328,7 @@ static void toggle_metronome(void)
     ui_need_redraw = 1;
 }
 
-/* --- LED Computation (3 brightness levels: bright target, mid next/beat, dim C anchor) --- */
+/* --- LED Computation (3 brightness levels: bright target, mid next/beat, dim C anchor + Idle Wave) --- */
 static void update_leds(void)
 {
     uint32_t lit_keys = 0, mid_keys = 0, dim_keys = 0;
@@ -285,37 +336,49 @@ static void update_leds(void)
     uint32_t k;
     uint32_t now = plat_ms();
     int base = MIDI_BASE_KEY + 12 * (int)cfg.octave;
-    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT);
+    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT
+                       || play_state == PLAY_FINISH_WAIT || play_state == PLAY_SIMON_WAIT);
+
+    if (is_asleep) {
+        plat_lights(0, 0, 0, 0, 1);
+        plat_lights_mid(0, 0);
+        return;
+    }
 
     /* Physical keys currently pressed light bright */
     lit_keys |= ui.keys;
 
-    /* External MIDI / demo / echo-demo / recording sounding notes light bright */
+    /* External MIDI / demo / echo-demo / finish-demo / simon-demo / rec sounding notes light bright */
     for (k = 0; k < NKEYS; k++) {
         int n = base + (int)k;
-        if (n >= 0 && n < 128 && (note_held[n] || demo_held[n]))
+        if (n >= 0 && n < 128 && (note_held[n] || demo_held[n] || duet_held[n]))
             lit_keys |= 1u << k;
     }
 
-    /* Demo / Echo-Demo / Rec playback: current sounding key = FULL BRIGHT, next key = HALF/MID BRIGHT */
-    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_REC_PLAY) {
+    /* Demo / Echo-Demo / Finish-Demo / Simon-Demo / Rec playback: current = FULL BRIGHT, next = HALF BRIGHT */
+    if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO
+        || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO
+        || play_state == PLAY_REC_PLAY) {
         if (demo_cur_note >= base && demo_cur_note < base + (int)NKEYS)
             lit_keys |= 1u << (uint32_t)(demo_cur_note - base);
-        {
+        if (play_state != PLAY_SIMON_DEMO) {
             int16_t nxt = next_demo_note();
             if (nxt >= base && nxt < base + (int)NKEYS && nxt != demo_cur_note)
                 mid_keys |= 1u << (uint32_t)(nxt - base);
         }
     }
 
-    /* Learn / Echo-Wait target key = FULL BRIGHT unless hidden by Memorize mode! */
+    /* Learn / Echo-Wait / Finish-Wait / Simon-Wait target key */
     if (interactive) {
-        int show_target = (!cfg.memory_mode || mem_revealed);
+        int show_target = (play_state == PLAY_SIMON_WAIT)
+                          ? (mem_revealed != 0u)
+                          : (!cfg.memory_mode || mem_revealed);
         if (show_target) {
-            int16_t target = song_step_note(cfg.song, play_step);
+            int16_t target = active_target_note();
             if (target >= base && target < base + (int)NKEYS)
                 lit_keys |= 1u << (uint32_t)(target - base);
-            if (!cfg.memory_mode && cfg.guide_next && play_step + 1u < sec_end) {
+            if ((play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT)
+                && !cfg.memory_mode && cfg.guide_next && play_step + 1u < sec_end) {
                 int16_t next = song_step_note(cfg.song, (uint16_t)(play_step + 1u));
                 if (next >= base && next < base + (int)NKEYS && next != target)
                     mid_keys |= 1u << (uint32_t)(next - base);
@@ -323,12 +386,22 @@ static void update_leds(void)
         }
     }
 
-    /* Subtle Middle C4 / C5 dim landmark glow when idle / free play (kept off during Learn/Demo so next-key half-bright pops!) */
-    if (play_state == PLAY_IDLE) {
-        if (N_C4 >= base && N_C4 < base + (int)NKEYS)
-            dim_keys |= 1u << (uint32_t)(N_C4 - base);
-        if (N_C5 >= base && N_C5 < base + (int)NKEYS)
-            dim_keys |= 1u << (uint32_t)(N_C5 - base);
+    /* Idle Wave Key Attract Mode (after 15s idle) or subtle Middle C4/C5 dim glow */
+    if (play_state == PLAY_IDLE && rec_state == REC_OFF) {
+        if (cfg.idle_anim && ui.keys == 0u && (now - last_activity_ms) >= 15000u) {
+            uint32_t ph = ((now - last_activity_ms) / 110u) % 52u;
+            uint32_t pos = (ph < 27u) ? ph : (52u - ph);
+            lit_keys |= 1u << pos;
+            if (pos > 0u) mid_keys |= 1u << (pos - 1u);
+            if (pos + 1u < NKEYS) mid_keys |= 1u << (pos + 1u);
+            if (pos > 1u) dim_keys |= 1u << (pos - 2u);
+            if (pos + 2u < NKEYS) dim_keys |= 1u << (pos + 2u);
+        } else {
+            if (N_C4 >= base && N_C4 < base + (int)NKEYS)
+                dim_keys |= 1u << (uint32_t)(N_C4 - base);
+            if (N_C5 >= base && N_C5 < base + (int)NKEYS)
+                dim_keys |= 1u << (uint32_t)(N_C5 - base);
+        }
     }
 
     /* Panel buttons */
@@ -369,7 +442,6 @@ static void update_leds(void)
             lit_btn |= 1u << B_REC;
 
         dim_btn = ((1u << NB) - 1u) & ~(lit_btn | mid_btn);
-        /* Keep SEL dark between flashes while actively playing so its rapid bright flash pops */
         if (interactive)
             dim_btn &= ~(1u << B_SEL);
     }
@@ -396,6 +468,8 @@ static void handle_pass_events(void)
     uint32_t f = lock_enter();
     uint8_t ev = pass_event;
     uint16_t len = (sec_end > sec_start) ? (uint16_t)(sec_end - sec_start) : 0u;
+    uint8_t slen = simon_len;
+    uint8_t estars = last_earned_stars;
     pass_event = PASS_NONE;
     lock_leave(f);
 
@@ -406,12 +480,34 @@ static void handle_pass_events(void)
         str_cat(b, sizeof b, n);
         str_cat(b, sizeof b, " NOTES!");
         ui_say("LONGER!", b);
+    } else if (ev == PASS_STAR) {
+        char b[16];
+        b[0] = 0;
+        if (estars >= 3u)
+            str_cat(b, sizeof b, "3 STARS!");
+        else if (estars == 2u)
+            str_cat(b, sizeof b, "2 STARS!");
+        else
+            str_cat(b, sizeof b, "1 STAR!");
+        ui_say("GREAT JOB!", b);
     } else if (ev == PASS_DONE) {
         ui_say("GREAT JOB!", cfg.loop_sec ? "AGAIN!" : "");
     } else if (ev == PASS_RETRY) {
         ui_say("TRY AGAIN!", "YOU GOT IT");
     } else if (ev == PASS_YOUR_TURN) {
-        ui_say("YOUR TURN!", cfg.memory_mode ? "MEMORY" : "PLAY");
+        ui_say("YOUR TURN!", cfg.memory_mode || play_state == PLAY_SIMON_GAP || play_state == PLAY_SIMON_WAIT
+                             ? "MEMORY" : "PLAY");
+    } else if (ev == PASS_FINISH_IT) {
+        ui_say("FINISH IT!", "PLAY LAST KEY");
+    } else if (ev == PASS_SIMON_UP) {
+        char b[16], n[8];
+        int_str((int32_t)slen, n);
+        b[0] = 0;
+        str_cat(b, sizeof b, "ROUND ");
+        str_cat(b, sizeof b, n);
+        ui_say("SIMON UP!", b);
+    } else if (ev == PASS_SIMON_OVER) {
+        ui_say("SIMON OVER", "TRY AGAIN!");
     }
 }
 
@@ -438,6 +534,7 @@ static void ui_input_step(void)
                 vel = 40u;
             note = clamp(note, 0, 127);
             ui.key_note[k] = (uint8_t)note;
+            touch_activity();
             piano_note_on((uint8_t)note, vel, 1u);
             ui_need_redraw = 1;
         } else if (!(keys & bit) && (ui.keys & bit)) {
@@ -453,6 +550,9 @@ static void ui_input_step(void)
         uint32_t trigger = phys_pressed | midi_btn_press;
         midi_btn_press = 0;
 
+        if (phys_pressed)
+            touch_activity();
+
         /* Broadcast physical button press/release on MIDI Ch 16 (USB & BLE) */
         for (k = 0; k < NB; k++) {
             uint32_t bit = 1u << k;
@@ -466,6 +566,7 @@ static void ui_input_step(void)
             uint32_t bit = 1u << k;
             if (!(trigger & bit))
                 continue;
+            touch_activity();
             ui_need_redraw = 1;
             switch (k) {
         case B_HOME:
@@ -517,7 +618,7 @@ static void ui_input_step(void)
                 ui_say("STOPPED", "");
             } else {
                 if (ui.view == VIEW_REC) {
-                    cfg.song = (uint8_t)(NSONGS + cfg.rec_slot);
+                    cfg.song = (uint8_t)(REC_SONG_BASE + cfg.rec_slot);
                     if (cfg.mode == MODE_FREE)
                         cfg.mode = MODE_DEMO;
                 } else if (cfg.mode == MODE_FREE) {
@@ -571,9 +672,15 @@ static void ui_input_step(void)
             }
             break;
         case B_EDIT:
-            cfg.touch_vel = (uint8_t)!cfg.touch_vel;
-            cfg_dirty = 1;
-            ui_say("KEY TOUCH", cfg.touch_vel ? "DYNAMIC" : "KID LOUD");
+            if (ui.view == VIEW_FX) {
+                cfg.color_stickers = (uint8_t)!cfg.color_stickers;
+                cfg_dirty = 1;
+                ui_say("STICKERS", cfg.color_stickers ? "RAINBOW ON" : "OFF");
+            } else {
+                cfg.touch_vel = (uint8_t)!cfg.touch_vel;
+                cfg_dirty = 1;
+                ui_say("KEY TOUCH", cfg.touch_vel ? "DYNAMIC" : "KID LOUD");
+            }
             break;
         default:
             break;
@@ -592,6 +699,7 @@ static void ui_input_step(void)
                    && (now - ui.last_master_ms) >= 40u) {
             ui.last_master_cc = mcc;
             ui.last_master_ms = now;
+            touch_activity();
             plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8)
                            | (MIDI_CC_MASTER << 16) | ((uint32_t)mcc << 24), TO_USB | TO_BLE);
         }
@@ -610,9 +718,20 @@ static void ui_input_step(void)
         e = pe + me;
         if (e == 0)
             continue;
+        touch_activity();
         ui_need_redraw = 1;
-        if (ui.view == VIEW_BLE && (k == EN_SELECT || k == EN_ALGO || k == EN_K1)) {
-            btdev_choose(btdev_pick() + e);
+        if (ui.view == VIEW_BLE) {
+            if (k == EN_SELECT || k == EN_ALGO || k == EN_K1) {
+                btdev_choose(btdev_pick() + e);
+            } else if (k == EN_PRESET || k == EN_K2) {
+                select_duet_mode(e);
+            } else if (k == EN_K3) {
+                step_sleep_idx(e);
+            } else if (k == EN_K4) {
+                cfg.idle_anim = (uint8_t)!cfg.idle_anim;
+                cfg_dirty = 1;
+                ui_say("IDLE WAVE", cfg.idle_anim ? "ON" : "OFF");
+            }
             continue;
         }
         if (ui.view == VIEW_REC && (k == EN_SELECT || k == EN_K1)) {
@@ -620,7 +739,7 @@ static void ui_input_step(void)
             if (s < 0)
                 s += (int32_t)NREC_SLOTS;
             cfg.rec_slot = (uint8_t)s;
-            cfg.song = (uint8_t)(NSONGS + cfg.rec_slot);
+            cfg.song = (uint8_t)(REC_SONG_BASE + cfg.rec_slot);
             continue;
         }
         if (ui.view == VIEW_PRACTICE) {
@@ -647,11 +766,19 @@ static void ui_input_step(void)
             }
             continue;
         }
-        if (ui.view == VIEW_FX && k == EN_K1) {
-            cfg.wrong_sound = (uint8_t)!cfg.wrong_sound;
-            cfg_dirty = 1;
-            ui_say("ALERT SND", cfg.wrong_sound ? "ON" : "OFF");
-            continue;
+        if (ui.view == VIEW_FX) {
+            if (k == EN_K1) {
+                cfg.wrong_sound = (uint8_t)!cfg.wrong_sound;
+                cfg_dirty = 1;
+                ui_say("ALERT SND", cfg.wrong_sound ? "ON" : "OFF");
+                continue;
+            }
+            if (k == EN_K4) {
+                cfg.chords = (uint8_t)!cfg.chords;
+                cfg_dirty = 1;
+                ui_say("CHORDS", cfg.chords ? "ON" : "OFF");
+                continue;
+            }
         }
         switch (k) {
         case EN_SELECT:
@@ -696,6 +823,35 @@ static void ui_input_step(void)
 #define COL_MUTED RGB(130, 142, 168)
 #define COL_LINE  RGB(44, 54, 76)
 
+/* Draw crisp 12x12 pixel icon scaled by `scale` inside a padded color badge */
+static void draw_icon12(int32_t x, int32_t y, int32_t scale, uint8_t icon_id)
+{
+    const icon12_t *ic = &ICONS[icon_id < NICONS ? icon_id : ICON_NOTE];
+    int32_t r, c;
+    int32_t box = 12 * scale + 4;
+    cv_rect(x, y, box, box, ic->bg);
+    for (r = 0; r < 12; r++) {
+        uint16_t bits = ic->rows[r];
+        for (c = 0; c < 12; c++) {
+            if (bits & (1u << (11 - c)))
+                cv_rect(x + 2 + c * scale, y + 2 + r * scale, scale, scale, ic->fg);
+        }
+    }
+}
+
+/* Draw tiny 7x7 star icon for song progress & mastery */
+static void draw_star7(int32_t x, int32_t y, uint16_t col)
+{
+    static const uint8_t S[7] = {0x08, 0x1C, 0x7F, 0x3E, 0x1C, 0x36, 0x63};
+    int32_t r, c;
+    for (r = 0; r < 7; r++) {
+        for (c = 0; c < 7; c++) {
+            if (S[r] & (1u << (6 - c)))
+                cv_rect(x + c, y + r, 1, 1, col);
+        }
+    }
+}
+
 static void draw_topbar(void)
 {
     uint32_t now = plat_ms();
@@ -710,7 +866,7 @@ static void draw_topbar(void)
         cv_text(20, 4, &FONT_S, rec_state == REC_ARMED ? "REC ARMED" : "RECORDING", COL_CORAL);
     } else if (wrong_flash_ms > 0u) {
         char b[20], nl[8];
-        int16_t tgt = song_step_note(cfg.song, play_step);
+        int16_t tgt = active_target_note();
         note_label(tgt, nl, sizeof nl);
         b[0] = 0;
         str_cat(b, sizeof b, "OOPS! TRY ");
@@ -759,26 +915,29 @@ static void draw_topbar(void)
     }
 }
 
-/* Visual 27-key mini piano keyboard drawn into bottom strip at y0 (height 48) */
+/* Visual 27-key mini piano keyboard drawn into bottom strip at y0 (height 48) with Rainbow Stickers */
 static void draw_keyboard(int32_t y0)
 {
     static const uint8_t WK[16] = PLAT_WHITE_KEYS;
     static const uint8_t BK[11] = PLAT_BLACK_KEYS;
     static const uint8_t BK_SLOT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};
     int base = MIDI_BASE_KEY + 12 * (int)cfg.octave;
-    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT);
-    int show_target = interactive && (!cfg.memory_mode || mem_revealed);
-    int16_t target = show_target ? song_step_note(cfg.song, play_step) : -1;
+    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT
+                       || play_state == PLAY_FINISH_WAIT || play_state == PLAY_SIMON_WAIT);
+    int show_target = interactive && ((play_state == PLAY_SIMON_WAIT) ? (mem_revealed != 0u) : (!cfg.memory_mode || mem_revealed));
+    int16_t target = show_target ? active_target_note() : -1;
     int16_t next_n = -1;
     int16_t wnote = (wrong_flash_ms > 0u) ? wrong_note : -1;
     uint32_t i;
     const int32_t x0 = 8, kw = 14, wh = 48, bh = 28;
 
-    if (interactive && !cfg.memory_mode && cfg.guide_next && play_step + 1u < sec_end) {
+    if ((play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT)
+        && !cfg.memory_mode && cfg.guide_next && play_step + 1u < sec_end) {
         next_n = song_step_note(cfg.song, (uint16_t)(play_step + 1u));
         if (next_n == target)
             next_n = -1;
-    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_REC_PLAY) {
+    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO
+               || play_state == PLAY_FINISH_DEMO || play_state == PLAY_REC_PLAY) {
         next_n = next_demo_note();
         if (next_n == demo_cur_note)
             next_n = -1;
@@ -794,13 +953,19 @@ static void draw_keyboard(int32_t y0)
             col = COL_CORAL;
         else if (n == target)
             col = COL_GOLD;
-        else if (n >= 0 && n < 128 && (note_held[n] || demo_held[n] || ((ui.keys >> k) & 1u)))
+        else if (n >= 0 && n < 128 && (note_held[n] || demo_held[n] || duet_held[n] || ((ui.keys >> k) & 1u)))
             col = COL_MINT;
         else if (n == next_n)
             col = COL_SKY;
         cv_rect(x, y0, kw - 1, wh, col);
-        if (n == N_C4 || n == N_C5)
+        if (cfg.color_stickers && n >= 0 && n < 128) {
+            uint16_t scol = STICKER_COL[n % 12];
+            cv_rect(x + 3, y0 + wh - 9, 7, 7, scol);
+            if (n == N_C4 || n == N_C5)
+                cv_rect(x + 5, y0 + wh - 7, 3, 3, C_WHITE);
+        } else if (n == N_C4 || n == N_C5) {
             cv_rect(x + 4, y0 + wh - 8, 5, 5, (n == target || n == wnote) ? BG_DARK : COL_CORAL);
+        }
     }
 
     /* Black keys */
@@ -813,11 +978,13 @@ static void draw_keyboard(int32_t y0)
             col = COL_CORAL;
         else if (n == target)
             col = COL_GOLD;
-        else if (n >= 0 && n < 128 && (note_held[n] || demo_held[n] || ((ui.keys >> k) & 1u)))
+        else if (n >= 0 && n < 128 && (note_held[n] || demo_held[n] || duet_held[n] || ((ui.keys >> k) & 1u)))
             col = COL_MINT;
         else if (n == next_n)
             col = COL_SKY;
         cv_rect(x, y0, 9, bh, col);
+        if (cfg.color_stickers && n >= 0 && n < 128)
+            cv_rect(x + 3, y0 + bh - 6, 3, 3, STICKER_COL[n % 12]);
     }
 }
 
@@ -844,14 +1011,23 @@ static void draw_main_view(void)
     char title[26], sust[12], bpm[8], songnum[10], big_note[8], prog_txt[22], sec_badge[16];
     uint16_t sec_len = (sec_end > sec_start) ? (uint16_t)(sec_end - sec_start) : 0u;
     uint16_t rel_step = (play_step >= sec_start) ? (uint16_t)(play_step - sec_start) : 0u;
-    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT);
-    int hidden = interactive && cfg.memory_mode && !mem_revealed;
+    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT
+                       || play_state == PLAY_FINISH_WAIT || play_state == PLAY_SIMON_WAIT);
+    int hidden = interactive && ((play_state == PLAY_SIMON_WAIT) ? !mem_revealed : (cfg.memory_mode && !mem_revealed));
+    int is_simon = (cfg.mode == MODE_SIMON);
     int16_t show_note = -1;
     uint16_t accent = VOICES[cfg.voice].accent;
     uint16_t box_bg = BG_CARD;
     uint16_t box_fg = C_WHITE;
+    uint8_t st = (cfg.song < 64u) ? stars.song_stars[cfg.song] : 0u;
+    uint32_t i;
 
-    song_title_text(cfg.song, title, sizeof title);
+    if (is_simon) {
+        title[0] = 0;
+        str_cat(title, sizeof title, "Simon Says");
+    } else {
+        song_title_text(cfg.song, title, sizeof title);
+    }
     sustain_str(cfg.sustain_idx, sust, sizeof sust);
     int_str((int32_t)cfg.tempo, bpm);
     int_str((int32_t)(cfg.song + 1u), songnum);
@@ -862,15 +1038,19 @@ static void draw_main_view(void)
         box_bg = RGB(46, 34, 72);
         box_fg = COL_PURP;
     } else if (interactive) {
-        show_note = song_step_note(cfg.song, play_step);
+        show_note = active_target_note();
         note_label(show_note, big_note, sizeof big_note);
         box_bg = (wrong_flash_ms > 0u) ? COL_CORAL : COL_GOLD;
         box_fg = BG_DARK;
-    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_REC_PLAY) {
+    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO
+               || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO
+               || play_state == PLAY_REC_PLAY) {
         show_note = demo_cur_note;
         note_label(show_note, big_note, sizeof big_note);
-        box_bg = (play_state == PLAY_ECHO_DEMO) ? RGB(26, 56, 82) : BG_CARD;
-        box_fg = (play_state == PLAY_ECHO_DEMO) ? COL_SKY : C_WHITE;
+        box_bg = (play_state == PLAY_ECHO_DEMO || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO)
+                 ? RGB(26, 56, 82) : BG_CARD;
+        box_fg = (play_state == PLAY_ECHO_DEMO || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO)
+                 ? COL_SKY : C_WHITE;
     } else {
         show_note = last_played_note;
         note_label(show_note, big_note, sizeof big_note);
@@ -885,10 +1065,16 @@ static void draw_main_view(void)
     cv_text(8 + (50 - text_w(&FONT_XS, MODE_NAMES[cfg.mode])) / 2, 33, &FONT_XS, MODE_NAMES[cfg.mode],
             play_state != PLAY_IDLE ? BG_DARK : COL_GOLD);
 
-    /* Section / Tier badge */
+    /* Section / Tier / Simon Best badge */
     sec_badge[0] = 0;
-    if (cfg.pat_size == PAT_FULL) {
-        const char *tier = cfg.song < NSONGS ? SONGS[cfg.song].tier : "MY REC";
+    if (is_simon) {
+        char nb[8];
+        int_str((int32_t)stars.simon_best, nb);
+        str_cat(sec_badge, sizeof sec_badge, "BEST ");
+        str_cat(sec_badge, sizeof sec_badge, nb);
+    } else if (cfg.pat_size == PAT_FULL) {
+        const char *tier = cfg.song < NSONGS ? SONGS[cfg.song].tier
+                         : song_is_custom(cfg.song) ? "CUSTOM" : "MY REC";
         str_cat(sec_badge, sizeof sec_badge, tier);
     } else if (cfg.pat_size == PAT_GROW) {
         char n[8];
@@ -907,7 +1093,7 @@ static void draw_main_view(void)
     }
     cv_rect(62, 30, 64, 18, BG_CARD);
     cv_text(62 + (64 - text_w(&FONT_XS, sec_badge)) / 2, 33, &FONT_XS, sec_badge,
-            cfg.pat_size == PAT_FULL ? COL_SKY : COL_GOLD);
+            cfg.pat_size == PAT_FULL && !is_simon ? COL_SKY : COL_GOLD);
 
     /* Memorize badge */
     cv_rect(130, 30, 36, 18, cfg.memory_mode ? COL_PURP : BG_CARD);
@@ -919,68 +1105,108 @@ static void draw_main_view(void)
     cv_text(170 + (62 - text_w(&FONT_XS, VOICES[cfg.voice].short_name)) / 2, 33, &FONT_XS,
             VOICES[cfg.voice].short_name, accent);
 
-    /* Big Song Title Card */
+    /* Big Song Title Card (with 28x28 Pixel Icon + Title + Status + Stars + Progress) */
     cv_rect(8, 54, 158, 58, BG_CARD);
-    cv_text(14, 60, &FONT_S, title, C_WHITE);
+    draw_icon12(12, 58, 2, is_simon ? ICON_STAR : song_icon_id(cfg.song));
+
+    if (text_w(&FONT_S, title) <= 120)
+        cv_text(44, 59, &FONT_S, title, C_WHITE);
+    else
+        cv_text(44, 61, &FONT_XS, title, C_WHITE);
+
     if (wrong_flash_ms > 0u) {
         char nl[8];
-        note_label(song_step_note(cfg.song, play_step), nl, sizeof nl);
+        note_label(active_target_note(), nl, sizeof nl);
         prog_txt[0] = 0;
-        str_cat(prog_txt, sizeof prog_txt, "WRONG! TRY ");
+        str_cat(prog_txt, sizeof prog_txt, "TRY ");
         str_cat(prog_txt, sizeof prog_txt, nl);
-        cv_text(14, 81, &FONT_XS, prog_txt, COL_CORAL);
+        cv_text(44, 77, &FONT_XS, prog_txt, COL_CORAL);
     } else if (timing_flash_ms > 0u && timing_status != TIME_NONE) {
-        const char *tt = timing_status == TIME_EARLY ? "TOO FAST! SLOW DOWN" :
-                         timing_status == TIME_LATE ? "TOO SLOW! KEEP BEAT" : "ON TIME! NICE!";
+        const char *tt = timing_status == TIME_EARLY ? "TOO FAST!" :
+                         timing_status == TIME_LATE ? "TOO SLOW!" : "ON TIME!";
         uint16_t tc = timing_status == TIME_EARLY ? COL_GOLD :
                       timing_status == TIME_LATE ? COL_CORAL : COL_MINT;
-        cv_text(14, 81, &FONT_XS, tt, tc);
+        cv_text(44, 77, &FONT_XS, tt, tc);
+    } else if (play_state == PLAY_SIMON_DEMO) {
+        char n1[8];
+        int_str((int32_t)simon_len, n1);
+        prog_txt[0] = 0;
+        str_cat(prog_txt, sizeof prog_txt, "WATCH ");
+        str_cat(prog_txt, sizeof prog_txt, n1);
+        str_cat(prog_txt, sizeof prog_txt, "...");
+        cv_text(44, 77, &FONT_XS, prog_txt, COL_SKY);
+    } else if (play_state == PLAY_SIMON_GAP || play_state == PLAY_SIMON_WAIT) {
+        char n1[8], n2[8];
+        int_str((int32_t)(simon_pos + 1u), n1);
+        int_str((int32_t)simon_len, n2);
+        prog_txt[0] = 0;
+        str_cat(prog_txt, sizeof prog_txt, "TURN ");
+        str_cat(prog_txt, sizeof prog_txt, n1);
+        str_cat(prog_txt, sizeof prog_txt, "/");
+        str_cat(prog_txt, sizeof prog_txt, n2);
+        cv_text(44, 77, &FONT_XS, prog_txt, COL_PURP);
+    } else if (play_state == PLAY_FINISH_DEMO) {
+        cv_text(44, 77, &FONT_XS, "LISTEN...", COL_SKY);
+    } else if (play_state == PLAY_FINISH_WAIT) {
+        cv_text(44, 77, &FONT_XS, "FINISH IT!", COL_GOLD);
     } else if (play_state == PLAY_ECHO_DEMO) {
-        cv_text(14, 81, &FONT_XS, "LISTEN TO PATTERN...", COL_SKY);
+        cv_text(44, 77, &FONT_XS, "LISTEN...", COL_SKY);
     } else if (play_state == PLAY_ECHO_GAP) {
-        cv_text(14, 81, &FONT_XS, "YOUR TURN! REPEAT!", COL_GOLD);
+        cv_text(44, 77, &FONT_XS, "YOUR TURN!", COL_GOLD);
     } else if (play_state == PLAY_PASS_DONE) {
-        cv_text(14, 81, &FONT_XS, section_mistakes == 0 ? "NICE! NEXT..." : "TRY AGAIN...",
+        cv_text(44, 77, &FONT_XS, section_mistakes == 0 ? "NICE! NEXT..." : "TRY AGAIN...",
                 section_mistakes == 0 ? COL_MINT : COL_GOLD);
     } else if (interactive) {
         char n1[8], n2[8];
         int_str((int32_t)(rel_step + 1u), n1);
         int_str((int32_t)sec_len, n2);
         prog_txt[0] = 0;
-        str_cat(prog_txt, sizeof prog_txt, hidden ? "MEMORY " : "NOTE ");
+        str_cat(prog_txt, sizeof prog_txt, hidden ? "MEM " : "NOTE ");
         str_cat(prog_txt, sizeof prog_txt, n1);
         str_cat(prog_txt, sizeof prog_txt, "/");
         str_cat(prog_txt, sizeof prog_txt, n2);
-        cv_text(14, 81, &FONT_XS, prog_txt, hidden ? COL_PURP : COL_GOLD);
+        cv_text(44, 77, &FONT_XS, prog_txt, hidden ? COL_PURP : COL_GOLD);
     } else if (play_state == PLAY_DEMO || play_state == PLAY_REC_PLAY) {
-        cv_text(14, 81, &FONT_XS, "WATCH THE LIGHTS!", COL_MINT);
+        cv_text(44, 77, &FONT_XS, "WATCH LIGHTS!", COL_MINT);
     } else if (rec_state != REC_OFF) {
         char evn[12];
         int_str((int32_t)(rec_work.count / 2u), evn);
         prog_txt[0] = 0;
         str_cat(prog_txt, sizeof prog_txt, "NOTES: ");
         str_cat(prog_txt, sizeof prog_txt, evn);
-        cv_text(14, 81, &FONT_XS, prog_txt, COL_CORAL);
+        cv_text(44, 77, &FONT_XS, prog_txt, COL_CORAL);
     } else {
-        cv_text(14, 81, &FONT_XS, "PRESS PLAY OR REC", COL_MUTED);
+        cv_text(44, 77, &FONT_XS, is_simon ? "PRESS PLAY!" : "PLAY OR REC", COL_MUTED);
     }
 
-    /* Progress bar inside card */
-    cv_rect(14, 100, 146, 6, COL_LINE);
-    if (sec_len > 0 && play_state != PLAY_IDLE && play_state != PLAY_REC_PLAY) {
-        int32_t pw = (int32_t)((uint32_t)rel_step * 146u / (uint32_t)sec_len);
-        if (pw > 146) pw = 146;
-        cv_rect(14, 100, pw, 6, interactive ? (hidden ? COL_PURP : COL_GOLD) : COL_MINT);
+    /* Bottom row inside Song Card: 3 Stars on left + Progress bar on right */
+    for (i = 0; i < 3u; i++) {
+        uint8_t filled = is_simon ? (stars.simon_best >= (i + 1u) * 3u) : (i < st);
+        draw_star7(13 + (int32_t)i * 9, 98, filled ? COL_GOLD : COL_LINE);
+    }
+    cv_rect(44, 99, 116, 6, COL_LINE);
+    if (is_simon && simon_len > 0 && play_state == PLAY_SIMON_WAIT) {
+        int32_t pw = (int32_t)((uint32_t)simon_pos * 116u / (uint32_t)simon_len);
+        if (pw > 116) pw = 116;
+        cv_rect(44, 99, pw, 6, COL_PURP);
+    } else if (sec_len > 0 && play_state != PLAY_IDLE && play_state != PLAY_REC_PLAY) {
+        int32_t pw = (int32_t)((uint32_t)rel_step * 116u / (uint32_t)sec_len);
+        if (pw > 116) pw = 116;
+        cv_rect(44, 99, pw, 6, interactive ? (hidden ? COL_PURP : COL_GOLD) : COL_MINT);
     }
 
-    /* Big Note Box on right */
+    /* Big Note Box on right (with Rainbow Sticker Accent Bar) */
     cv_rect(172, 54, 60, 58, box_bg);
-    cv_text(172 + (60 - text_w(&FONT_L, big_note)) / 2, 65, &FONT_L, big_note, box_fg);
+    cv_text(172 + (60 - text_w(&FONT_L, big_note)) / 2, 63, &FONT_L, big_note, box_fg);
+    if (cfg.color_stickers && !hidden && show_note >= 0 && show_note < 128) {
+        cv_rect(172, 106, 60, 1, BG_DARK);
+        cv_rect(172, 107, 60, 5, STICKER_COL[show_note % 12]);
+    }
     cv_blit(0, 0);
 
     /* Bottom strip: y = 120..239 */
     cv_begin(240, 120, BG_DARK);
-    cv_text(8, 4, &FONT_XS, "ENV:MEM LFO:MET ARP:PAT FX:SUST", COL_MUTED);
+    cv_text(8, 4, &FONT_XS, "ENV:MEM LFO:MET ARP:PAT FX:SND", COL_MUTED);
     draw_keyboard(24);
     draw_knob_bar(84, "SONG", songnum, "VOICE", VOICES[cfg.voice].short_name, "SUST", sust, "BPM", bpm);
     cv_blit(0, 120);
@@ -988,7 +1214,7 @@ static void draw_main_view(void)
 
 static void draw_practice_view(void)
 {
-    char line[32], sec_s[12], bpm[8], n1[8], n2[8], n3[8];
+    char line[36], sec_s[12], bpm[8], n1[8], n2[8], n3[8];
     uint16_t total = song_step_count(cfg.song);
     uint16_t len = (sec_end > sec_start) ? (uint16_t)(sec_end - sec_start) : 0u;
 
@@ -1035,7 +1261,7 @@ static void draw_practice_view(void)
     }
     cv_blit(0, 0);
 
-    /* Bottom strip: Timing, Repeat, Memorize, Metronome & Score */
+    /* Bottom strip: Timing, Repeat, Memorize, Metronome & Stars */
     cv_begin(240, 120, BG_DARK);
     cv_rect(10, 4, 220, 74, BG_CARD);
 
@@ -1053,14 +1279,17 @@ static void draw_practice_view(void)
     cv_text(132, 32, &FONT_XS, cfg.metronome ? "MET(LFO): ON" : "MET(LFO): OFF",
             cfg.metronome ? COL_SKY : COL_MUTED);
 
-    int_str((int32_t)section_on_time, n1);
-    int_str((int32_t)section_mistakes, n2);
+    draw_star7(18, 55, COL_GOLD);
+    int_str((int32_t)stars_total(), n1);
+    int_str((int32_t)stars.simon_best, n2);
+    int_str((int32_t)stars.best_streak, n3);
     line[0] = 0;
-    str_cat(line, sizeof line, "ON TIME: ");
     str_cat(line, sizeof line, n1);
-    str_cat(line, sizeof line, "   WRONG: ");
+    str_cat(line, sizeof line, "  SIMON:");
     str_cat(line, sizeof line, n2);
-    cv_text(18, 54, &FONT_XS, line, section_mistakes > 0 ? COL_CORAL : C_WHITE);
+    str_cat(line, sizeof line, "  STRK:");
+    str_cat(line, sizeof line, n3);
+    cv_text(29, 54, &FONT_XS, line, COL_GOLD);
 
     draw_knob_bar(84, "SEC", sec_s, "PAT", PAT_NAMES[cfg.pat_size],
                   "TIME", TIMING_NAMES[cfg.timing_mode], "BPM", bpm);
@@ -1077,7 +1306,7 @@ static void draw_fx_view(void)
     cv_begin(240, 120, BG_DARK);
     draw_topbar();
     cv_text(10, 32, &FONT_S, "SOUND & SUSTAIN", COL_GOLD);
-    cv_text(10, 54, &FONT_XS, "DRY PIANO ENGINE (NO EXTRA FX)", COL_MUTED);
+    cv_text(10, 54, &FONT_XS, "19 DRY & SCULPTED PIANO VOICES", COL_MUTED);
 
     cv_rect(10, 72, 220, 42, BG_CARD);
     cv_text(18, 78, &FONT_XS, "INSTRUMENT (K2 / PRESET)", COL_MUTED);
@@ -1088,21 +1317,23 @@ static void draw_fx_view(void)
     cv_rect(10, 4, 220, 76, BG_CARD);
     cv_text(18, 10, &FONT_XS, "DEFAULT SUSTAIN (K3)", COL_MUTED);
     cv_text(168, 10, &FONT_S, sust, COL_MINT);
-    cv_rect(18, 31, 204, 12, COL_LINE);
+    cv_rect(18, 30, 204, 10, COL_LINE);
     if (bar_w > 0)
-        cv_rect(18, 31, bar_w, 12, COL_MINT);
-    cv_text(18, 48, &FONT_XS, cfg.guide_next ? "SEL: NEXT HINT ON" : "SEL: NEXT HINT OFF", COL_SKY);
-    cv_text(18, 63, &FONT_XS, cfg.wrong_sound ? "K1: ALERT SOUND ON" : "K1: ALERT SOUND OFF", COL_GOLD);
+        cv_rect(18, 30, bar_w, 10, COL_MINT);
+    cv_text(18, 46, &FONT_XS, cfg.guide_next ? "SEL:HINT ON" : "SEL:HINT OFF", COL_SKY);
+    cv_text(122, 46, &FONT_XS, cfg.chords ? "K4:CHORDS ON" : "K4:CHORDS OFF", COL_MINT);
+    cv_text(18, 62, &FONT_XS, cfg.wrong_sound ? "K1:ALERT ON" : "K1:ALERT OFF", COL_GOLD);
+    cv_text(122, 62, &FONT_XS, cfg.color_stickers ? "EDT:STICKR ON" : "EDT:STICKR OFF", COL_PURP);
 
     draw_knob_bar(84, "ALRT", cfg.wrong_sound ? "ON" : "OFF", "VOICE", VOICES[cfg.voice].short_name,
-                  "SUST", sust, "HOME", "BACK");
+                  "SUST", sust, "CHRD", cfg.chords ? "ON" : "OFF");
     cv_blit(0, 120);
 }
 
 static void draw_rec_view(void)
 {
     uint32_t i;
-    char cnt[16];
+    char cnt[24];
 
     cv_begin(240, 120, BG_DARK);
     draw_topbar();
@@ -1160,7 +1391,15 @@ static void draw_rec_view(void)
             cv_text(154, y + 5, &FONT_XS, "Empty", sel ? BG_DARK : COL_MUTED);
         }
     }
-    cv_text(10, 58, &FONT_XS, "SAVED TO FLASH AUTOMATICALLY", COL_SKY);
+    {
+        char cn[8];
+        int_str((int32_t)custom_song_count_used(), cn);
+        cnt[0] = 0;
+        str_cat(cnt, sizeof cnt, "CUSTOM SONGS LOADED: ");
+        str_cat(cnt, sizeof cnt, cn);
+        str_cat(cnt, sizeof cnt, "/16");
+        cv_text(10, 58, &FONT_XS, cnt, COL_SKY);
+    }
     {
         char snum[8], sust[12];
         int_str((int32_t)(cfg.rec_slot + 1u), snum);
@@ -1172,29 +1411,29 @@ static void draw_rec_view(void)
 
 static void draw_ble_view(void)
 {
-    char title[36], name[24];
+    char title[36], name[24], line[34];
     int count = btdev_count();
     int pick = btdev_pick();
     int i;
 
     cv_begin(240, 120, BG_DARK);
     draw_topbar();
-    cv_text(10, 30, &FONT_S, "BLUETOOTH MIDI", COL_SKY);
+    cv_text(10, 30, &FONT_S, "BLUETOOTH & DUET", COL_SKY);
     cv_text(10, 48, &FONT_XS, cfg.ble_off ? "RADIO: OFF (SEL TO ENABLE)" :
             plat_ble_connected() ? "HOST: CONNECTED" : "HOST: ADVERTISING",
             cfg.ble_off ? COL_CORAL : plat_ble_connected() ? COL_MINT : COL_GOLD);
 
     btdev_title(title);
-    cv_text(10, 68, &FONT_XS, title, C_WHITE);
+    cv_text(10, 66, &FONT_XS, title, C_WHITE);
 
     if (count == 0) {
-        cv_text(10, 90, &FONT_XS, cfg.ble_off ? "Bluetooth is off" : "Scanning for BLE MIDI...", COL_MUTED);
+        cv_text(10, 88, &FONT_XS, cfg.ble_off ? "Bluetooth is off" : "Scanning for BLE MIDI...", COL_MUTED);
     } else {
         for (i = 0; i < count && i < 2; i++) {
             int rssi = 0;
-            int32_t y = 84 + i * 18;
+            int32_t y = 84 + i * 17;
             if (btdev_found(i, name, &rssi)) {
-                cv_rect(10, y, 220, 16, i == pick ? COL_GOLD : BG_CARD);
+                cv_rect(10, y, 220, 15, i == pick ? COL_GOLD : BG_CARD);
                 cv_text(16, y + 2, &FONT_XS, name, i == pick ? BG_DARK : C_WHITE);
             }
         }
@@ -1202,20 +1441,28 @@ static void draw_ble_view(void)
     cv_blit(0, 0);
 
     cv_begin(240, 120, BG_DARK);
-    for (i = 2; i < count && i < 5; i++) {
-        int rssi = 0;
-        int32_t y = 2 + (i - 2) * 18;
-        if (btdev_found(i, name, &rssi)) {
-            cv_rect(10, y, 220, 16, i == pick ? COL_GOLD : BG_CARD);
-            cv_text(16, y + 2, &FONT_XS, name, i == pick ? BG_DARK : C_WHITE);
-        }
-    }
-    cv_text(10, 62, &FONT_XS, "K1:PICK  SAVE:CONNECT  SEL:BT ON/OFF", COL_MUTED);
+    cv_rect(10, 4, 220, 56, BG_CARD);
+    line[0] = 0;
+    str_cat(line, sizeof line, "DUET VOICE (K2): ");
+    str_cat(line, sizeof line, DUET_NAMES[cfg.duet_mode < NDUET_MODES ? cfg.duet_mode : 0]);
+    cv_text(18, 10, &FONT_XS, line, cfg.duet_mode ? COL_MINT : COL_MUTED);
+
+    line[0] = 0;
+    str_cat(line, sizeof line, "SLEEP DIM (K3): ");
+    str_cat(line, sizeof line, SLEEP_NAMES[cfg.sleep_idx < NSLEEP ? cfg.sleep_idx : 0]);
+    cv_text(18, 27, &FONT_XS, line, COL_SKY);
+
+    line[0] = 0;
+    str_cat(line, sizeof line, "IDLE WAVE (K4): ");
+    str_cat(line, sizeof line, cfg.idle_anim ? "ON" : "OFF");
+    cv_text(18, 44, &FONT_XS, line, cfg.idle_anim ? COL_GOLD : COL_MUTED);
+
+    cv_text(10, 66, &FONT_XS, "K1:BLE  SAVE:LINK  SEL:BT ON/OFF", COL_MUTED);
     {
         const char *st = cfg.ble_off ? "OFF" : btdev_ready() ? "LINK" : "ON";
-        char sust[12];
-        sustain_str(cfg.sustain_idx, sust, sizeof sust);
-        draw_knob_bar(84, "DEV", st, "VOICE", VOICES[cfg.voice].short_name, "SUST", sust, "HOME", "BACK");
+        draw_knob_bar(84, "BLE", st, "DUET", DUET_NAMES[cfg.duet_mode < NDUET_MODES ? cfg.duet_mode : 0],
+                      "DIM", SLEEP_NAMES[cfg.sleep_idx < NSLEEP ? cfg.sleep_idx : 0],
+                      "WAVE", cfg.idle_anim ? "ON" : "OFF");
     }
     cv_blit(0, 120);
 }
@@ -1229,6 +1476,7 @@ static void ui_init(void)
     ui.msg[0][0] = 0;
     ui.msg[1][0] = 0;
     ui.msg_until = 0;
+    ui.idle_led_ms = 0;
     ui.last_master_cc = -1;
     ui.last_master_ms = 0;
     ui_need_redraw = 1;
@@ -1239,6 +1487,26 @@ static void ui_frame(void)
 {
     uint32_t now = plat_ms();
     ui_input_step();
+    stars_flush_if_dirty();
+
+    /* Auto-dim backlight sleep check */
+    if (!is_asleep && cfg.sleep_idx > 0u && cfg.sleep_idx < NSLEEP
+        && play_state == PLAY_IDLE && rec_state == REC_OFF) {
+        uint32_t lim_ms = (uint32_t)SLEEP_MINS[cfg.sleep_idx] * 60000u;
+        if ((now - last_activity_ms) >= lim_ms) {
+            is_asleep = 1;
+            plat_backlight(PLAT_BACKLIGHT_MIN);
+            update_leds();
+        }
+    }
+
+    /* Idle Wave LED refresh every ~90 ms after 15 s idle */
+    if (cfg.idle_anim && !is_asleep && play_state == PLAY_IDLE && rec_state == REC_OFF
+        && (now - last_activity_ms) >= 15000u && (now - ui.idle_led_ms) >= 90u) {
+        ui.idle_led_ms = now;
+        update_leds();
+    }
+
     if (ui.msg_until && (int32_t)(ui.msg_until - now) <= 0) {
         ui.msg_until = 0;
         ui_need_redraw = 1;

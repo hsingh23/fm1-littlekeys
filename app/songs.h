@@ -21,6 +21,7 @@ typedef struct {
     const char *title;
     const char *tier;                    /* "EASY", "RHYME", "FUN", "BLK KEY" */
     uint8_t default_bpm;
+    uint8_t icon;                        /* ICON_* picture badge */
     uint8_t count;
     const song_note_t *notes;
     uint8_t nphrases;                    /* musical phrase count (1..8) */
@@ -192,33 +193,35 @@ static const song_note_t S_OLD_MAC_BLACK[] = {
     {N_AS4,2},{N_AS4,2},{N_GS4,2},{N_GS4,2},{N_FS4,6}
 };
 
-#define SONG_ENTRY(t, tr, bpm, arr, np, ...) \
-    { t, tr, bpm, (uint8_t)(sizeof(arr) / sizeof((arr)[0])), arr, np, { __VA_ARGS__ } }
+#define SONG_ENTRY(t, tr, bpm, ic, arr, np, ...) \
+    { t, tr, bpm, ic, (uint8_t)(sizeof(arr) / sizeof((arr)[0])), arr, np, { __VA_ARGS__ } }
 
 static const song_t SONGS[] = {
-    SONG_ENTRY("Hot Cross Buns",     "EASY",    96,  S_HOT_CROSS_BUNS,   4,  0, 3, 6, 14),
-    SONG_ENTRY("Rain Rain Go Away",  "EASY",    100, S_RAIN_RAIN,        4,  0, 5, 12, 18),
-    SONG_ENTRY("Mary Had a Lamb",    "EASY",    104, S_MARY_LAMB,        4,  0, 7, 13, 21),
-    SONG_ENTRY("Baby Shark",         "EASY",    112, S_BABY_SHARK,       4,  0, 8, 16, 24),
-    SONG_ENTRY("Three Blind Mice",   "EASY",    100, S_THREE_BLIND_MICE, 4,  0, 3, 6, 10),
-    SONG_ENTRY("Twinkle Twinkle",    "RHYME",   96,  S_TWINKLE,          6,  0, 7, 14, 21, 28, 35),
-    SONG_ENTRY("ABC Song",           "RHYME",   96,  S_ABC_SONG,         6,  0, 7, 16, 22, 28, 35),
-    SONG_ENTRY("Baa Baa Blk Sheep",  "RHYME",   96,  S_BAA_BAA,          2,  0, 9),
-    SONG_ENTRY("Jingle Bells",       "RHYME",   112, S_JINGLE_BELLS,     8,  0, 6, 11, 20, 26, 32, 37, 46),
-    SONG_ENTRY("London Bridge",      "RHYME",   108, S_LONDON_BRIDGE,    4,  0, 7, 13, 20),
-    SONG_ENTRY("Row Row Your Boat",  "RHYME",   96,  S_ROW_BOAT,         5,  0, 5, 10, 16, 22),
-    SONG_ENTRY("Ode to Joy",         "RHYME",   104, S_ODE_TO_JOY,       4,  0, 8, 15, 23),
-    SONG_ENTRY("Old MacDonald",      "FUN",     108, S_OLD_MACDONALD,    4,  0, 7, 12, 20),
-    SONG_ENTRY("Wheels on the Bus",  "FUN",     112, S_WHEELS_BUS,       4,  0, 9, 17, 26),
-    SONG_ENTRY("Itsy Bitsy Spider",  "FUN",     100, S_ITSY_SPIDER,      6,  0, 7, 13, 23, 33, 41),
-    SONG_ENTRY("Are You Sleeping",   "FUN",     104, S_ARE_YOU_SLEEPING, 7,  0, 4, 8, 11, 14, 20, 26),
-    SONG_ENTRY("If You're Happy",    "FUN",     112, S_IF_YOURE_HAPPY,   7,  0, 5, 10, 15, 20, 26, 30),
-    SONG_ENTRY("Happy Birthday",     "FUN",     96,  S_HAPPY_BIRTHDAY,   4,  0, 6, 12, 19),
-    SONG_ENTRY("Head & Shoulders",   "FUN",     104, S_HEAD_SHOULDERS,   4,  0, 7, 13, 21),
-    SONG_ENTRY("Ring Around Rosie",  "FUN",     108, S_RING_ROSIE,       3,  0, 6, 12),
-    SONG_ENTRY("Mary (Black Keys)",  "BLK KEY", 100, S_MARY_BLACK,       4,  0, 7, 13, 21),
-    SONG_ENTRY("Old Mac (Black)",    "BLK KEY", 104, S_OLD_MAC_BLACK,    2,  0, 7),
+    SONG_ENTRY("Hot Cross Buns",     "EASY",    96,  ICON_BUN,    S_HOT_CROSS_BUNS,   4,  0, 3, 6, 14),
+    SONG_ENTRY("Rain Rain Go Away",  "EASY",    100, ICON_RAIN,   S_RAIN_RAIN,        4,  0, 5, 12, 18),
+    SONG_ENTRY("Mary Had a Lamb",    "EASY",    104, ICON_LAMB,   S_MARY_LAMB,        4,  0, 7, 13, 21),
+    SONG_ENTRY("Baby Shark",         "EASY",    112, ICON_SHARK,  S_BABY_SHARK,       4,  0, 8, 16, 24),
+    SONG_ENTRY("Three Blind Mice",   "EASY",    100, ICON_MOUSE,  S_THREE_BLIND_MICE, 4,  0, 3, 6, 10),
+    SONG_ENTRY("Twinkle Twinkle",    "RHYME",   96,  ICON_STAR,   S_TWINKLE,          6,  0, 7, 14, 21, 28, 35),
+    SONG_ENTRY("ABC Song",           "RHYME",   96,  ICON_ABC,    S_ABC_SONG,         6,  0, 7, 16, 22, 28, 35),
+    SONG_ENTRY("Baa Baa Blk Sheep",  "RHYME",   96,  ICON_LAMB,   S_BAA_BAA,          2,  0, 9),
+    SONG_ENTRY("Jingle Bells",       "RHYME",   112, ICON_BELL,   S_JINGLE_BELLS,     8,  0, 6, 11, 20, 26, 32, 37, 46),
+    SONG_ENTRY("London Bridge",      "RHYME",   108, ICON_BRIDGE, S_LONDON_BRIDGE,    4,  0, 7, 13, 20),
+    SONG_ENTRY("Row Row Your Boat",  "RHYME",   96,  ICON_BOAT,   S_ROW_BOAT,         5,  0, 5, 10, 16, 22),
+    SONG_ENTRY("Ode to Joy",         "RHYME",   104, ICON_NOTE,   S_ODE_TO_JOY,       4,  0, 8, 15, 23),
+    SONG_ENTRY("Old MacDonald",      "FUN",     108, ICON_FARM,   S_OLD_MACDONALD,    4,  0, 7, 12, 20),
+    SONG_ENTRY("Wheels on the Bus",  "FUN",     112, ICON_BUS,    S_WHEELS_BUS,       4,  0, 9, 17, 26),
+    SONG_ENTRY("Itsy Bitsy Spider",  "FUN",     100, ICON_SPIDER, S_ITSY_SPIDER,      6,  0, 7, 13, 23, 33, 41),
+    SONG_ENTRY("Are You Sleeping",   "FUN",     104, ICON_MOON,   S_ARE_YOU_SLEEPING, 7,  0, 4, 8, 11, 14, 20, 26),
+    SONG_ENTRY("If You're Happy",    "FUN",     112, ICON_SMILE,  S_IF_YOURE_HAPPY,   7,  0, 5, 10, 15, 20, 26, 30),
+    SONG_ENTRY("Happy Birthday",     "FUN",     96,  ICON_CAKE,   S_HAPPY_BIRTHDAY,   4,  0, 6, 12, 19),
+    SONG_ENTRY("Head & Shoulders",   "FUN",     104, ICON_HEART,  S_HEAD_SHOULDERS,   4,  0, 7, 13, 21),
+    SONG_ENTRY("Ring Around Rosie",  "FUN",     108, ICON_HEART,  S_RING_ROSIE,       3,  0, 6, 12),
+    SONG_ENTRY("Mary (Black Keys)",  "BLK KEY", 100, ICON_KEYS,   S_MARY_BLACK,       4,  0, 7, 13, 21),
+    SONG_ENTRY("Old Mac (Black)",    "BLK KEY", 104, ICON_KEYS,   S_OLD_MAC_BLACK,    2,  0, 7),
 };
 
 #define NSONGS ((uint32_t)(sizeof(SONGS) / sizeof(SONGS[0])))
-#define TOTAL_SONGS (NSONGS + NREC_SLOTS)
+#define CUSTOM_SONG_BASE (NSONGS)
+#define REC_SONG_BASE (NSONGS + NCUSTOM_SONGS)
+#define TOTAL_SONGS (NSONGS + NCUSTOM_SONGS + NREC_SLOTS)

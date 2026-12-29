@@ -9,6 +9,7 @@ ble = true
 ble_stack = "own"
 ble_pairing = true
 ble_central = true
+backlight = true
 words = "words.tsv"
 emu = ["midi"]
 include = ["dsp", "dsp/eas"]
