@@ -582,6 +582,11 @@ function handleIncomingMidi(sourceId, sourceName, isFm1, rawMsg) {
       setActivity(`${sourceName}: MASTER ${Math.round((d2 * 100) / 127)}%`);
       return;
     }
+    // Ch 16 CC 24..28: Live state sync from physical FM-1 -> Online Falling Notes Visualizer!
+    if (hi === 0xb0 && d1 >= 24 && d1 <= 28) {
+      if (fallingApi) fallingApi.onHardwareSync(d1, d2);
+      return;
+    }
     toDevice(msg);
     const label = formatMidiActivity(msg);
     if (label) setActivity(`${sourceName}: ${label}`);
@@ -880,6 +885,43 @@ function buildFallingNotesUI(anchorEl) {
 
   return {
     onNote,
+    onHardwareSync(cc, val) {
+      if (cc === 24 && val < songs.length) {
+        if (curSongIdx !== val) {
+          curSongIdx = val;
+          songSel.value = String(val);
+          bpmInp.value = String(songs[curSongIdx].bpm || 96);
+          bpmVal.textContent = bpmInp.value;
+          buildTimeline();
+        }
+      } else if (cc === 26) {
+        const bpm = Math.max(50, Math.min(160, val * 2));
+        if (parseInt(bpmInp.value, 10) !== bpm) {
+          bpmInp.value = String(bpm);
+          bpmVal.textContent = String(bpm);
+          buildTimeline();
+        }
+      } else if (cc === 27) {
+        // play_state: 0 = IDLE, 1/6/9 = interactive WAIT, 2/4/8 = hardware DEMO
+        const active = val !== 0;
+        if (active) {
+          modeSel.value = "wait"; // let hardware drive timing without double-triggering notes!
+          running = true;
+          playBtn.textContent = "Stop";
+          lastTs = performance.now();
+        } else if (running) {
+          running = false;
+          pausedForKey = false;
+          playBtn.textContent = "Play";
+        }
+      } else if (cc === 28 && timeline.length) {
+        const step = Math.min(val, timeline.length - 1);
+        curStep = step;
+        for (let i = 0; i < timeline.length; i++) timeline[i].played = i < step;
+        if (timeline[step]) songTimeMs = timeline[step].start;
+        pausedForKey = true;
+      }
+    },
     loadCustom(title, bpm, notes) {
       const idx = songs.findIndex((s) => s.custom);
       const entry = { title: title || "Custom Song", bpm: bpm || 100, notes, custom: true };
@@ -1383,6 +1425,10 @@ export function attach(ctx) {
     if (fallingApi) {
       const hi = msg[0] & 0xf0;
       const ch = msg[0] & 0x0f;
+      if (ch === CTL_CH && hi === 0xb0 && msg[1] >= 24 && msg[1] <= 28) {
+        fallingApi.onHardwareSync(msg[1], msg[2] || 0);
+        return; // status broadcast only, never echo back to hardware
+      }
       if (ch !== CTL_CH) {
         if (hi === 0x90 && (msg[2] || 0) > 0) fallingApi.onNote(msg[1], true);
         else if (hi === 0x80 || (hi === 0x90 && (msg[2] || 0) === 0)) fallingApi.onNote(msg[1], false);
