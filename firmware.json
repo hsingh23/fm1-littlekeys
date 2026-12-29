@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "id": "littlekeys",
+  "name": "Little Keys",
+  "author": "Harsh Singh",
+  "license": "MPL-2.0",
+  "tagline": "Light-up piano teacher with timing, memory and echo modes",
+  "description": "Light-up piano teacher for the M-VAVE FM-1 with 22 kid-friendly songs, 16 dry piano and mallet voices, adjustable default sustain, wrong-key and on-time alerts, Memorize reveal-on-mistake mode, musical sections that grow from short to long patterns, Echo repeat mode, woodblock metronome, 4 flash recording slots, and full Bluetooth and USB MIDI.",
+  "tags": ["synth", "sequencer", "general-midi"],
+  "install": "https://kids-fm1.harshly.org/install/",
+  "site": "https://kids-fm1.harshly.org/",
+  "source": "https://github.com/hsingh23/fm1-littlekeys",
+  "screenshot": "docs/img/card.png",
+  "hardware": {
+    "models": ["FM-1"],
+    "flash": ["856014", "B36014"],
+    "features": ["bluetooth-midi", "bluetooth-midi-devices", "usb-audio-in", "usb-audio-out", "velocity", "pressure", "screen-reader"]
+  },
+  "credits": "Built on tidelands/fm1-base and felucca-bsp; dry piano voices powered by Sonivox EAS (Apache-2.0)."
+}

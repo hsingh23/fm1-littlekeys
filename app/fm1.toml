@@ -1,0 +1,33 @@
+# Little Keys — Light-up Piano Teacher for M-VAVE FM-1 (built on tidelands/fm1-base)
+name = "LITTLEKEYS"
+title = "Little Keys"
+id_prefix = "FM-1_749"
+usb_manufacturer = "Harsh Singh"
+usb_product = "Little Keys FM-1"
+usb_serial = true
+ble = true
+ble_stack = "own"
+ble_pairing = true
+ble_central = true
+words = "words.tsv"
+emu = ["midi"]
+include = ["dsp", "dsp/eas"]
+device_include = ["dsp/eas/fm1inc"]
+mmio_skip = ["dsp/eas/"]
+# Dry Sonivox EAS GM synth (reverb and chorus stripped out for clean piano voices)
+o2 = ["dsp/gm.c", "dsp/eas/eas_config.c", "dsp/eas/eas_data.c",
+      "dsp/eas/eas_filter.c", "dsp/eas/eas_host_fm1.c", "dsp/eas/eas_math.c", "dsp/eas/eas_midi.c",
+      "dsp/eas/eas_mididata.c", "dsp/eas/eas_mixbuf.c", "dsp/eas/eas_mixer.c", "dsp/eas/eas_pan.c",
+      "dsp/eas/eas_pcm.c", "dsp/eas/eas_pcmdata.c", "dsp/eas/eas_public.c",
+      "dsp/eas/eas_smf.c", "dsp/eas/eas_smfdata.c", "dsp/eas/eas_sndlibmgt.c", "dsp/eas/eas_voicemgt.c",
+      "dsp/eas/eas_wtengine.c", "dsp/eas/eas_wtsynth.c", "dsp/eas/wt_200k_G.c"]
+tagline = "Light-up piano teacher with timing, memory and echo modes"
+repo = "https://github.com/hsingh23/fm1-littlekeys"
+licence = "MPL-2.0"
+credits = "Built on tidelands/fm1-base and felucca-bsp; dry piano voices powered by Sonivox EAS (Apache-2.0)."
+author = "Harsh Singh"
+description = "Light-up piano teacher for the M-VAVE FM-1 with 22 kid-friendly songs, 16 dry piano and mallet voices, adjustable default sustain, wrong-key and on-time alerts, Memorize reveal-on-mistake mode, musical sections that grow from short to long patterns, Echo repeat mode, woodblock metronome, 4 flash recording slots, and full Bluetooth and USB MIDI."
+tags = ["synth", "sequencer", "general-midi"]
+install = "https://kids-fm1.harshly.org/install/"
+site = "https://kids-fm1.harshly.org/"
+screenshot = "docs/img/card.png"

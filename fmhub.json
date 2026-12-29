@@ -1,0 +1,11 @@
+{
+  "displayname": "Little Keys",
+  "what": "Light-up piano teacher for kids and beginners: 22 songs, 16 dry piano and mallet voices, adjustable default sustain, wrong-key and timing alerts, Memorize mode, short-to-long patterns, Echo repeat, metronome, 4 flash recordings, and Bluetooth MIDI.",
+  "author": "Harsh Singh",
+  "kinds": ["synth"],
+  "play": "https://kids-fm1.harshly.org/emu/",
+  "cheat": "https://kids-fm1.harshly.org/manual/",
+  "image": "docs/img/card.png",
+  "color": "#FFCC38",
+  "sounds": "licensed: Sonivox EAS General MIDI wavetable bank, Apache-2.0"
+}

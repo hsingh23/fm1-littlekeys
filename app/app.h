@@ -1,0 +1,107 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Little Keys — Light-up piano teacher firmware for M-VAVE FM-1 (on tidelands/fm1-base). */
+#pragma once
+#include <stdint.h>
+#include "plat.h"
+#include "gm.h"
+
+#define APP_NAME "LITTLE KEYS"
+#define APP_TAGLINE "Light-up piano teacher"
+#define APP_SPLASH_RGB RGB(64, 180, 255)
+#define APP_BLOCK 256u                   /* 5.8 ms at 44.1 kHz (matches Sonivox EAS) */
+#define APP_TICK                         /* 1 kHz tick for sustain timers, demo playback, recording */
+#define APP_QUIET                        /* silence during BT radio boot trim */
+#define APP_OVERLOAD                     /* shed synth polyphony if overloaded */
+#define APP_SPLASH                       /* custom colorful toddler-friendly splash */
+#define APP_TOUCH                        /* velocity from keys (fm1-base lib/touch.h) */
+#define APP_BTDEV                        /* Bluetooth MIDI device scanner (fm1-base lib/btdev.h) */
+#define APP_BLE_AT_BOOT (!cfg.ble_off)
+
+/* Persistent flash store layout (each object = A/B 8 KiB sector pair, safe on P25Q80 & UC25HQ80).
+ * OBJ_PANEL (0xDC000) and OBJ_BLE (0xDE000) keep fm1-base's standard offsets. */
+enum {
+    OBJ_SETTINGS,
+    OBJ_REC0,
+    OBJ_REC1,
+    OBJ_REC2,
+    OBJ_REC3,
+    OBJ_PANEL,
+    OBJ_BLE,
+    OBJ_NOBJ
+};
+#define APP_STORE_MAP {0xFC000u, 0xD0000u, 0xD2000u, 0xD4000u, 0xD6000u, 0xDC000u, 0xDE000u}
+
+#define CFG_MAGIC_V1 0x4C4B5931u         /* "LKY1" (previous version, auto-migrated) */
+#define CFG_MAGIC 0x4C4B5932u            /* "LKY2" */
+#define REC_MAGIC 0x4C4B5231u            /* "LKR1" */
+#define NREC_SLOTS 4u
+#define REC_MAX_EVENTS 256u
+#define MIDI_BASE_KEY 53                 /* FM-1 physical key 0 = F3 (MIDI 53), key 26 = G5 (MIDI 79) */
+#define MIDI_CTL_CH 15u                  /* MIDI Ch 16 (0-indexed): FM-1 panel buttons & encoders sync */
+#define MIDI_CC_ENC0 16u                 /* Ch 16 CC 16..22: relative encoder deltas (64 + delta) */
+#define MIDI_CC_MASTER 7u                /* Ch 16 CC 7: master volume knob (0..127) */
+
+enum { MODE_LEARN = 0, MODE_DEMO = 1, MODE_ECHO = 2, MODE_FREE = 3, NMODES = 4 };
+enum { VIEW_MAIN = 0, VIEW_FX = 1, VIEW_REC = 2, VIEW_BLE = 3, VIEW_PRACTICE = 4, NVIEWS = 5 };
+enum { PAT_FULL = 0, PAT_SHORT = 1, PAT_MED = 2, PAT_LONG = 3, PAT_GROW = 4, NPATS = 5 };
+enum { TIMING_OFF = 0, TIMING_EASY = 1, TIMING_STRICT = 2, NTIMING = 3 };
+
+typedef struct {
+    uint32_t magic;
+    uint8_t song;                        /* 0..NSONGS-1 built-in, NSONGS..NSONGS+NREC_SLOTS-1 recordings */
+    uint8_t voice;                       /* 0..NVOICES-1 curated piano-like voice */
+    uint8_t mode;                        /* MODE_LEARN / MODE_DEMO / MODE_ECHO / MODE_FREE */
+    uint8_t sustain_idx;                 /* index into SUSTAIN_MS[] */
+    uint8_t tempo;                       /* 50..160 BPM */
+    int8_t octave;                       /* -2..+2 (default 0: F3..G5) */
+    uint8_t ble_off;                     /* 0 = Bluetooth MIDI on (default), 1 = off */
+    uint8_t touch_vel;                   /* 0 = kid-friendly fixed loud vel (108), 1 = touch velocity */
+    uint8_t rec_slot;                    /* active recording slot 0..NREC_SLOTS-1 */
+    uint8_t guide_next;                  /* 1 = show dim LED on upcoming note */
+    uint8_t memory_mode;                 /* 0 = show keys, 1 = memorize (hide keys until wrong press) */
+    uint8_t metronome;                   /* 0 = off, 1 = on (woodblock click + LFO LED beat) */
+    uint8_t timing_mode;                 /* TIMING_OFF / TIMING_EASY (+-42%) / TIMING_STRICT (+-24%) */
+    uint8_t pat_size;                    /* PAT_FULL / PAT_SHORT / PAT_MED / PAT_LONG / PAT_GROW */
+    uint8_t loop_sec;                    /* 1 = repeat pattern after playing once */
+    uint8_t wrong_sound;                 /* 1 = audio alert on wrong key / off-beat timing */
+} config_t;
+
+/* Compact recorded event (4 bytes -> 256 events = 1024 B, fits easily in 3840 B flash sector) */
+typedef struct {
+    uint16_t dt_ms;                      /* delta time since previous event, clamped 0..60000 ms */
+    uint8_t note;                        /* MIDI note 0..127 */
+    uint8_t vel;                         /* >0 = Note On velocity, 0 = Note Off */
+} rec_ev_t;
+
+typedef struct {
+    uint32_t magic;
+    uint16_t count;                      /* number of valid events in ev[] */
+    uint8_t voice;                       /* voice used when recording */
+    uint8_t rsv;
+    rec_ev_t ev[REC_MAX_EVENTS];
+} rec_slot_t;
+
+extern config_t cfg;
+extern rec_slot_t rec_slots[NREC_SLOTS];
+extern uint8_t cfg_dirty;
+
+/* Platform contract */
+void app_init(void);
+void app_render(int32_t *lr, uint32_t n, uint32_t gain_q12);
+void app_quiet(int32_t *lr, uint32_t n);
+void app_overload(void);
+void app_panic(void);
+void app_tick(void);
+void app_ui_init(void);
+void app_frame(void);
+void app_input_only(void);
+void app_say(const char *a, const char *b);
+void app_splash(void);
+
+#define APP_GAIN(m) (((m) * (m)) >> 12)
+
+/* Host simulator checks & commands */
+#define APP_HOST_EXPECT
+int app_expect(const char *what, int *got);
+#define APP_HOST_REBOOT
+void app_host_reboot(void);

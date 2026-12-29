@@ -1,0 +1,94 @@
+/* SPDX-License-Identifier: MPL-2.0
+ * Host simulator checks for Little Keys (used by tests/piano.txt). */
+
+int app_expect(const char *what, int *got)
+{
+    int g;
+    if (!strcmp(what, "song"))
+        g = (int)cfg.song;
+    else if (!strcmp(what, "voice"))
+        g = (int)cfg.voice;
+    else if (!strcmp(what, "mode"))
+        g = (int)cfg.mode;
+    else if (!strcmp(what, "sustain_idx"))
+        g = (int)cfg.sustain_idx;
+    else if (!strcmp(what, "sustain_ms"))
+        g = (int)SUSTAIN_MS[cfg.sustain_idx];
+    else if (!strcmp(what, "tempo"))
+        g = (int)cfg.tempo;
+    else if (!strcmp(what, "view"))
+        g = (int)ui.view;
+    else if (!strcmp(what, "playing"))
+        g = (int)play_state;
+    else if (!strcmp(what, "step"))
+        g = (int)play_step;
+    else if (!strcmp(what, "target"))
+        g = (int)song_step_note(cfg.song, play_step);
+    else if (!strcmp(what, "rec_state"))
+        g = (int)rec_state;
+    else if (!strcmp(what, "rec_notes"))
+        g = (int)rec_note_on_count(cfg.rec_slot);
+    else if (!strcmp(what, "voices"))
+        g = (int)gm_voices;
+    else if (!strcmp(what, "gm_prog"))
+        g = (int)gm_program[0];
+    else if (!strcmp(what, "dirty"))
+        g = (int)cfg_dirty;
+    else if (!strcmp(what, "last_note"))
+        g = (int)last_played_note;
+    else if (!strcmp(what, "ble_off"))
+        g = (int)cfg.ble_off;
+    else if (!strcmp(what, "memory_mode"))
+        g = (int)cfg.memory_mode;
+    else if (!strcmp(what, "mem_revealed"))
+        g = (int)mem_revealed;
+    else if (!strcmp(what, "mistakes"))
+        g = (int)section_mistakes;
+    else if (!strcmp(what, "wrong_flash"))
+        g = (wrong_flash_ms > 0u) ? 1 : 0;
+    else if (!strcmp(what, "timing_mode"))
+        g = (int)cfg.timing_mode;
+    else if (!strcmp(what, "timing_status"))
+        g = (int)timing_status;
+    else if (!strcmp(what, "on_time"))
+        g = (int)section_on_time;
+    else if (!strcmp(what, "timing_misses"))
+        g = (int)section_timing_misses;
+    else if (!strcmp(what, "metronome"))
+        g = (int)cfg.metronome;
+    else if (!strcmp(what, "metro_ticks"))
+        g = (int)metro_ticks;
+    else if (!strcmp(what, "pat_size"))
+        g = (int)cfg.pat_size;
+    else if (!strcmp(what, "sec_idx"))
+        g = (int)sec_idx;
+    else if (!strcmp(what, "sec_count"))
+        g = (int)sec_count;
+    else if (!strcmp(what, "sec_start"))
+        g = (int)sec_start;
+    else if (!strcmp(what, "sec_end"))
+        g = (int)sec_end;
+    else if (!strcmp(what, "grow_lvl"))
+        g = (int)grow_lvl;
+    else if (!strcmp(what, "loop_sec"))
+        g = (int)cfg.loop_sec;
+    else
+        return 0;
+    *got = g;
+    return 1;
+}
+
+void app_host_reboot(void)
+{
+    play_state = PLAY_IDLE;
+    sec_idx = 0;
+    grow_lvl = 0;
+    refresh_section_locked();
+    play_step = sec_start;
+    rec_state = REC_OFF;
+    celebrate_step = 0;
+    pass_event = PASS_NONE;
+    reset_pass_feedback_locked();
+    metro_ticks = 0;
+    clear_all_notes_locked();
+}
