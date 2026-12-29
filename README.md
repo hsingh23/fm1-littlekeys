@@ -11,6 +11,7 @@
 
 ## Highlights (v2.0)
 
+* **On-Device Synthesia Falling Notes Visualizer (240×240 TFT @ 30 FPS):** Rainbow-colored notes fall directly onto the 27-key on-screen keyboard during Learn, Demo, Echo & Finish-the-Line (with rising rainbow trails in Free Play, and **`HOME`** toggles between Falling Notes & Classic Big-Note Card). Syncs live over Bluetooth & USB MIDI to the online Falling Notes visualizer!
 * **22 Built-In Kid Songs + 16 Uploadable Custom Song Slots** (`F3–G5`, no octave shifting needed) with real musical phrase splits, **12×12 pixel-art picture icons**, and **Rainbow Key Stickers** (`C=Red..B=Pink`) for non-reading toddlers.
 * **6 Interactive Modes (`SEL`):** **Learn**, **Demo** (current key bright + next key half-bright), **Echo** (listen & repeat), **Finish the Line** (call-and-response punchline notes), **Simon Says** (ear-training memory game with high score), and **Free Play**.
 * **19 Dry & Sculpted Piano/Mallet Voices** (Grand, stereo **Concert Grand**, mellow **Felt Piano**, sparkling **Toy Piano**, plus 15 GM keys/mallets) on Sonivox EAS with **zero reverb/chorus clutter**, **Gentle Backing Chords**, and **Adjustable Default Sustain** (`OFF` to `3.0s`).

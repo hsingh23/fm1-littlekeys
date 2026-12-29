@@ -63,7 +63,22 @@ static uint16_t sec_end;
 static uint8_t sec_count;
 static uint16_t finish_phrase_end;       /* end index of current phrase in Finish-the-Line */
 static uint32_t play_timer_ms;
+static uint32_t demo_step_dur_ms;        /* duration of currently sounding demo note for Falling Notes */
+static uint32_t fall_step_ms;            /* timestamp of last interactive step advance (160ms glide) */
+static uint32_t fall_step_dur_ms;
 static int16_t demo_cur_note = -1;
+
+/* Rising rainbow note trails for Free Play / Idle on the FM-1 screen */
+#define NFREE_TRAILS 16u
+typedef struct {
+    uint8_t active;
+    uint8_t held;
+    uint8_t note;
+    uint32_t start_ms;
+    uint32_t end_ms;
+} free_trail_t;
+static free_trail_t free_trails[NFREE_TRAILS];
+static uint8_t free_trail_wr;
 static uint16_t demo_gate_ms;
 static uint8_t celebrate_step;
 static uint16_t celebrate_ms;
@@ -857,6 +872,27 @@ static void finish_play_pass_locked(void)
     ui_need_redraw = 1;
 }
 
+static void free_trail_on_locked(uint8_t note, uint32_t now)
+{
+    free_trail_t *t = &free_trails[free_trail_wr++ % NFREE_TRAILS];
+    t->active = 1;
+    t->held = 1;
+    t->note = note;
+    t->start_ms = now;
+    t->end_ms = now;
+}
+
+static void free_trail_off_locked(uint8_t note, uint32_t now)
+{
+    uint32_t i;
+    for (i = 0; i < NFREE_TRAILS; i++) {
+        if (free_trails[i].active && free_trails[i].held && free_trails[i].note == note) {
+            free_trails[i].held = 0;
+            free_trails[i].end_ms = now;
+        }
+    }
+}
+
 /* --- Piano Note On / Off (with Sculpted Voices, Chords, Alerts, Memorize, Finish, Simon, Duet, Rec) --- */
 static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8_t from_ext)
 {
@@ -869,6 +905,8 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
         vel = 100;
     touch_activity();
     f = lock_enter();
+    if (play_state == PLAY_IDLE)
+        free_trail_on_locked(note, now);
 
     use_duet = (from_ext && cfg.duet_mode > 0u);
     if (use_duet) {
@@ -1026,6 +1064,8 @@ static void piano_note_on_ex(uint8_t note, uint8_t vel, uint8_t send_midi, uint8
 
             if (play_step + 1u < sec_end) {
                 step_expected_ms = song_step_dur_ms(cfg.song, play_step);
+                fall_step_dur_ms = step_expected_ms;
+                fall_step_ms = now;
                 step_anchor_ms = now;
                 timing_armed = 1;
                 late_alerted = 0;
@@ -1065,6 +1105,7 @@ static void piano_note_off_ex(uint8_t note, uint8_t send_midi, uint8_t from_ext)
     if (note > 127u)
         return;
     f = lock_enter();
+    free_trail_off_locked(note, plat_ms());
     sus = SUSTAIN_MS[cfg.sustain_idx < NSUSTAIN ? cfg.sustain_idx : DEFAULT_SUSTAIN_IDX];
     if (from_ext && cfg.duet_mode > 0u) {
         duet_held[note] = 0;
@@ -1638,6 +1679,7 @@ void engine_tick_1khz(void)
                     demo_cur_note = n;
                     demo_gate_ms = (uint16_t)(gate > 65000u ? 65000u : gate);
                 }
+                demo_step_dur_ms = step_ms;
                 play_timer_ms = step_ms;
                 play_step++;
                 ui_need_redraw = 1;
@@ -1783,7 +1825,8 @@ static void config_defaults(void)
     cfg.duet_mode = 0;                   /* OFF by default (external MIDI shares piano or switch to Duet) */
     cfg.idle_anim = 1;                   /* gentle idle key wave ON */
     cfg.sleep_idx = DEFAULT_SLEEP_IDX;   /* 5m auto-dim backlight */
-    cfg.rsv[0] = cfg.rsv[1] = cfg.rsv[2] = 0;
+    cfg.classic_view = 0;                /* Falling Notes piano roll ON by default */
+    cfg.rsv[0] = cfg.rsv[1] = 0;
     cfg_dirty = 0;
 }
 

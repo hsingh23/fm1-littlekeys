@@ -418,3 +418,25 @@ expect tempo 104
 midi B0 16 42
 wait 40
 expect tempo 104
+
+# 15. On-device Falling Notes View (default ON) & HOME toggle to Classic Card
+expect classic_view 0
+tap HOME
+wait 40
+expect classic_view 1
+shot 15-classic-card.png
+tap HOME
+wait 40
+expect classic_view 0
+# Free play rising rainbow trails screenshot
+key 7 down
+wait 140
+key 11 down
+wait 140
+key 14 down
+wait 140
+shot 16-free-trails.png
+key 7 up
+key 11 up
+key 14 up
+wait 40

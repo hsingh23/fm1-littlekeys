@@ -57,6 +57,11 @@ enum {
 #define MIDI_CTL_CH 15u                  /* MIDI Ch 16 (0-indexed): FM-1 panel buttons & encoders sync */
 #define MIDI_CC_ENC0 16u                 /* Ch 16 CC 16..22: relative encoder deltas (64 + delta) */
 #define MIDI_CC_MASTER 7u                /* Ch 16 CC 7: master volume knob (0..127) */
+#define MIDI_CC_SYNC_SONG  24u           /* Ch 16 CC 24: current song index (0..41) -> companion app sync */
+#define MIDI_CC_SYNC_MODE  25u           /* Ch 16 CC 25: current mode (0..5) -> companion app sync */
+#define MIDI_CC_SYNC_TEMPO 26u           /* Ch 16 CC 26: tempo / 2 (25..80 -> 50..160 BPM) */
+#define MIDI_CC_SYNC_STATE 27u           /* Ch 16 CC 27: play_state (0..12) */
+#define MIDI_CC_SYNC_STEP  28u           /* Ch 16 CC 28: play_step (0..127) */
 
 enum {
     MODE_LEARN  = 0,
@@ -95,7 +100,8 @@ typedef struct {
     uint8_t duet_mode;                   /* 0 = off, 1..6 = separate companion voice for external MIDI/Xkey */
     uint8_t idle_anim;                   /* 1 = gentle breathing wave across keys when idle */
     uint8_t sleep_idx;                   /* 0=OFF, 1=2m, 2=5m, 3=10m auto-dim backlight */
-    uint8_t rsv[3];
+    uint8_t classic_view;                /* 0 = Falling Notes waterfall (default), 1 = Classic big-note card */
+    uint8_t rsv[2];
 } config_t;
 
 /* Compact recorded event (4 bytes -> 256 events = 1024 B, fits easily in 3840 B flash sector) */

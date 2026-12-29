@@ -105,6 +105,8 @@ int app_expect(const char *what, int *got)
         g = (int)stars.best_streak;
     else if (!strcmp(what, "icon"))
         g = (int)song_icon_id(cfg.song);
+    else if (!strcmp(what, "classic_view"))
+        g = (int)cfg.classic_view;
     else
         return 0;
     *got = g;
@@ -126,6 +128,14 @@ void app_host_reboot(void)
     simon_misses = 0;
     cur_streak = 0;
     is_asleep = 0;
+    demo_step_dur_ms = 0;
+    fall_step_ms = 0;
+    fall_step_dur_ms = 0;
+    {
+        uint32_t ti;
+        for (ti = 0; ti < NFREE_TRAILS; ti++)
+            free_trails[ti].active = 0;
+    }
     last_activity_ms = plat_ms();
     reset_pass_feedback_locked();
     metro_ticks = 0;

@@ -1,6 +1,6 @@
 {
   "displayname": "Little Keys",
-  "what": "Light-up piano teacher for kids & beginners: 22 built-in + 16 uploadable songs, picture icons, rainbow stickers, 19 dry/sculpted piano voices, backing chords, Learn/Demo/Echo/Finish-the-Line/Simon-Says, Memorize, metronome, stars, Duet Xkey mode, .mid/.wav export, and Bluetooth MIDI.",
+  "what": "Light-up piano teacher with on-device Falling Notes piano roll, 22 built-in + 16 uploadable songs, picture icons, rainbow stickers, 19 dry/sculpted piano voices, backing chords, Learn/Demo/Echo/Finish-the-Line/Simon-Says, Memorize, metronome, stars, Duet Xkey mode, .mid/.wav export & BLE MIDI.",
   "author": "Harsh Singh",
   "kinds": [
     "synth"

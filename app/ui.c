@@ -21,6 +21,11 @@ static struct {
     uint32_t idle_led_ms;
     int16_t last_master_cc;              /* last Ch 16 CC 7 sent (0..127, -1 uninit) */
     uint32_t last_master_ms;
+    int16_t sync_song;                   /* last Ch 16 CC 24..28 state broadcast (-1 = uninit) */
+    int16_t sync_mode;
+    int16_t sync_tempo;
+    int16_t sync_state;
+    int16_t sync_step;
 } ui;
 
 static void str_cat(char *d, uint32_t max_len, const char *s)
@@ -570,7 +575,13 @@ static void ui_input_step(void)
             ui_need_redraw = 1;
             switch (k) {
         case B_HOME:
-            ui.view = VIEW_MAIN;
+            if (ui.view == VIEW_MAIN) {
+                cfg.classic_view = (uint8_t)!cfg.classic_view;
+                cfg_dirty = 1;
+                ui_say("VIEW", cfg.classic_view ? "CLASSIC CARD" : "FALLING NOTES");
+            } else {
+                ui.view = VIEW_MAIN;
+            }
             break;
         case B_FX:
             ui.view = (ui.view == VIEW_FX) ? VIEW_MAIN : VIEW_FX;
@@ -1004,6 +1015,317 @@ static void draw_knob_bar(int32_t y0, const char *l1, const char *v1, const char
         cv_text(x + (60 - text_w(&FONT_XS, lbl[i])) / 2, y0 + 4, &FONT_XS, lbl[i], COL_MUTED);
         cv_text(x + (60 - text_w(&FONT_XS, val[i])) / 2, y0 + 19, &FONT_XS, val[i], kc[i]);
     }
+}
+
+static void draw_main_view(void);
+
+/* Exact X and width for any MIDI note on the 27-key keyboard (matches draw_keyboard pixel-for-pixel) */
+static int key_geom(int note, int base, int32_t *out_x, int32_t *out_w, int *out_black)
+{
+    static const uint8_t WK[16] = PLAT_WHITE_KEYS;
+    static const uint8_t BK[11] = PLAT_BLACK_KEYS;
+    static const uint8_t BK_SLOT[11] = {0, 1, 2, 4, 5, 7, 8, 9, 11, 12, 14};
+    int k = note - base;
+    uint32_t i;
+    if (k < 0 || k >= (int)NKEYS)
+        return 0;
+    for (i = 0; i < 16u; i++) {
+        if (WK[i] == (uint8_t)k) {
+            *out_x = 8 + (int32_t)i * 14;
+            *out_w = 13;
+            *out_black = 0;
+            return 1;
+        }
+    }
+    for (i = 0; i < 11u; i++) {
+        if (BK[i] == (uint8_t)k) {
+            *out_x = 8 + (int32_t)BK_SLOT[i] * 14 + 9;
+            *out_w = 9;
+            *out_black = 1;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* Draw rectangle in global screen Y (0..239) clipped to current 240x120 strip (strip_y0 = 0 or 120) */
+static void draw_clipped_rect(int32_t strip_y0, int32_t x, int32_t y, int32_t w, int32_t h, uint16_t col)
+{
+    int32_t y1 = y;
+    int32_t y2 = y + h;
+    if (w <= 0 || h <= 0) return;
+    if (y1 < strip_y0) y1 = strip_y0;
+    if (y2 > strip_y0 + 120) y2 = strip_y0 + 120;
+    if (y2 <= y1) return;
+    cv_rect(x, y1 - strip_y0, w, y2 - y1, col);
+}
+
+static int has_active_trails(uint32_t now)
+{
+    uint32_t i;
+    for (i = 0; i < NFREE_TRAILS; i++) {
+        if (!free_trails[i].active)
+            continue;
+        if (free_trails[i].held)
+            return 1;
+        if ((now - free_trails[i].end_ms) < 2300u)
+            return 1;
+        free_trails[i].active = 0;
+    }
+    return 0;
+}
+
+/* Synthesia-style Falling Notes Waterfall (global Y: 55..154, clipped cleanly across both 240x120 strips) */
+static void draw_falling_notes_strip(int32_t strip_y0)
+{
+    const int32_t WF_TOP = 55;
+    const int32_t WF_BOT = 154;
+    const int32_t WF_H = WF_BOT - WF_TOP; /* 99 px */
+    const uint32_t WIN_MS = 2200u;
+    int base = MIDI_BASE_KEY + 12 * (int)cfg.octave;
+    uint32_t now = plat_ms();
+    int32_t gx, gw;
+    int gblk;
+    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT
+                       || play_state == PLAY_FINISH_WAIT || play_state == PLAY_SIMON_WAIT);
+    int hidden = interactive && ((play_state == PLAY_SIMON_WAIT) ? !mem_revealed : (cfg.memory_mode && !mem_revealed));
+    int is_demo = (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO || play_state == PLAY_FINISH_DEMO);
+    uint16_t hit_col = (wrong_flash_ms > 0u) ? COL_CORAL : (interactive ? COL_GOLD : COL_SKY);
+
+    /* Deep navy waterfall background */
+    draw_clipped_rect(strip_y0, 0, WF_TOP, 240, WF_H, RGB(10, 14, 24));
+
+    /* Subtle octave lane dividers at C4 & C5 */
+    if (key_geom(N_C4, base, &gx, &gw, &gblk))
+        draw_clipped_rect(strip_y0, gx, WF_TOP, 1, WF_H, RGB(26, 36, 56));
+    if (key_geom(N_C5, base, &gx, &gw, &gblk))
+        draw_clipped_rect(strip_y0, gx, WF_TOP, 1, WF_H, RGB(26, 36, 56));
+
+    /* Case 1: Memorize / Simon hidden state */
+    if (hidden) {
+        if (strip_y0 == 0) {
+            const char *msg = (play_state == PLAY_SIMON_WAIT) ? "REPEAT FROM MEMORY" : "MEMORIZE MODE";
+            cv_text((240 - text_w(&FONT_S, msg)) / 2, 82, &FONT_S, msg, COL_PURP);
+            cv_text((240 - text_w(&FONT_XS, "WRONG KEY REVEALS HINT")) / 2, 102, &FONT_XS,
+                    "WRONG KEY REVEALS HINT", COL_MUTED);
+        }
+    }
+    /* Case 2: Simon Demo — show glowing falling block for current note */
+    else if (play_state == PLAY_SIMON_DEMO) {
+        if (demo_cur_note >= 0 && key_geom(demo_cur_note, base, &gx, &gw, &gblk)) {
+            uint16_t col = cfg.color_stickers ? STICKER_COL[demo_cur_note % 12] : COL_GOLD;
+            draw_clipped_rect(strip_y0, gx + 1, WF_BOT - 38, gw - 2, 36, col);
+            draw_clipped_rect(strip_y0, gx + 1, WF_BOT - 38, gw - 2, 2, C_WHITE);
+        }
+    }
+    /* Case 3: Simon Wait with reveal-on-mistake */
+    else if (play_state == PLAY_SIMON_WAIT && mem_revealed) {
+        int16_t t = active_target_note();
+        if (t >= 0 && key_geom(t, base, &gx, &gw, &gblk)) {
+            uint16_t col = cfg.color_stickers ? STICKER_COL[t % 12] : COL_GOLD;
+            draw_clipped_rect(strip_y0, gx + 1, WF_BOT - 34, gw - 2, 32, col);
+            draw_clipped_rect(strip_y0, gx + 1, WF_BOT - 34, gw - 2, 2, C_WHITE);
+            draw_clipped_rect(strip_y0, gx + 1, WF_BOT - 4, gw - 2, 2, C_WHITE);
+        }
+    }
+    /* Case 4: Free Play or Idle with rising rainbow note ribbons */
+    else if (play_state == PLAY_IDLE && (cfg.mode == MODE_FREE || has_active_trails(now))) {
+        uint32_t i;
+        for (i = 0; i < NFREE_TRAILS; i++) {
+            const free_trail_t *tr = &free_trails[i];
+            int32_t age_s, age_e, y_top, y_bot;
+            uint16_t col;
+            if (!tr->active) continue;
+            age_s = (int32_t)(now - tr->start_ms);
+            age_e = tr->held ? 0 : (int32_t)(now - tr->end_ms);
+            if (age_e >= (int32_t)WIN_MS) continue;
+            if (!key_geom(tr->note, base, &gx, &gw, &gblk)) continue;
+            y_top = WF_BOT - (age_s * WF_H) / (int32_t)WIN_MS;
+            y_bot = WF_BOT - (age_e * WF_H) / (int32_t)WIN_MS;
+            if (y_bot - y_top < 8) y_top = y_bot - 8;
+            if (y_top < WF_TOP) y_top = WF_TOP;
+            if (y_bot > WF_BOT - 2) y_bot = WF_BOT - 2;
+            if (y_bot <= y_top) continue;
+            col = cfg.color_stickers ? STICKER_COL[tr->note % 12] : COL_MINT;
+            draw_clipped_rect(strip_y0, gx + 1, y_top, gw - 2, y_bot - y_top, col);
+            if (tr->held)
+                draw_clipped_rect(strip_y0, gx + 1, y_bot - 2, gw - 2, 2, C_WHITE);
+        }
+    }
+    /* Case 5: Active Song Waterfall (LEARN / DEMO / ECHO / FINISH / IDLE song preview) */
+    else if (cfg.mode != MODE_SIMON && song_step_count(cfg.song) > 0 && play_state != PLAY_REC_PLAY) {
+        uint16_t start_s, end_s, s;
+        int32_t t_off = 0;
+        uint32_t acc = 0;
+        if (is_demo) {
+            start_s = (play_step > sec_start) ? (uint16_t)(play_step - 1u) : sec_start;
+            end_s = (play_state == PLAY_FINISH_DEMO && finish_phrase_end > 0u) ? finish_phrase_end : sec_end;
+            if (demo_step_dur_ms > play_timer_ms)
+                t_off = -(int32_t)(demo_step_dur_ms - play_timer_ms);
+        } else {
+            start_s = (play_state == PLAY_IDLE) ? sec_start : play_step;
+            end_s = sec_end;
+            if (play_state != PLAY_IDLE && (now - fall_step_ms) < 160u && fall_step_dur_ms > 0u)
+                t_off = (int32_t)(((160u - (now - fall_step_ms)) * fall_step_dur_ms) / 160u);
+        }
+
+        for (s = start_s; s < end_s && s < start_s + 20u; s++) {
+            int16_t n = song_step_note(cfg.song, s);
+            uint32_t dur = song_step_dur_ms(cfg.song, s);
+            int32_t t0 = (int32_t)acc + t_off;
+            int32_t gate = (int32_t)((dur * 80u) / 100u);
+            int32_t t1 = t0 + (gate < 120 ? 120 : gate);
+            acc += dur;
+            if (t0 > (int32_t)WIN_MS) break;
+            if (t1 <= 0) continue;
+            if (n < 0 || !key_geom(n, base, &gx, &gw, &gblk)) continue;
+            {
+                int32_t y_bot = WF_BOT - 2 - (t0 * (WF_H - 4)) / (int32_t)WIN_MS;
+                int32_t y_top = WF_BOT - 2 - (t1 * (WF_H - 4)) / (int32_t)WIN_MS;
+                int32_t bh;
+                uint16_t col = cfg.color_stickers ? STICKER_COL[n % 12] : (s == start_s ? COL_GOLD : COL_SKY);
+                int is_cur = (s == start_s && play_state != PLAY_IDLE);
+                if (y_bot > WF_BOT - 2) y_bot = WF_BOT - 2;
+                if (y_bot - y_top < 11) y_top = y_bot - 11;
+                if (y_top < WF_TOP + 1) y_top = WF_TOP + 1;
+                bh = y_bot - y_top;
+                if (bh <= 2) continue;
+                /* Slight dim tint on idle preview so pressing PLAY pops */
+                draw_clipped_rect(strip_y0, gx + 1, y_top, gw - 2, bh, col);
+                /* Highlight border on the current active/target block */
+                if (is_cur) {
+                    uint16_t rim = (wrong_flash_ms > 0u) ? COL_CORAL : C_WHITE;
+                    draw_clipped_rect(strip_y0, gx + 1, y_top, gw - 2, 2, rim);
+                    draw_clipped_rect(strip_y0, gx + 1, y_bot - 2, gw - 2, 2, rim);
+                    draw_clipped_rect(strip_y0, gx + 1, y_top, 1, bh, rim);
+                    draw_clipped_rect(strip_y0, gx + gw - 2, y_top, 1, bh, rim);
+                } else {
+                    /* Crisp dark separator at bottom of each block so repeated notes stand apart */
+                    draw_clipped_rect(strip_y0, gx + 1, y_bot - 1, gw - 2, 1, RGB(10, 14, 24));
+                }
+            }
+        }
+    }
+
+    /* Hit line right above the 27-key keyboard */
+    draw_clipped_rect(strip_y0, 0, WF_BOT - 2, 240, 2, hit_col);
+}
+
+static void draw_falling_view(void)
+{
+    char title[26], sust[12], bpm[8], songnum[10], big_note[8], sub[22];
+    uint16_t sec_len = (sec_end > sec_start) ? (uint16_t)(sec_end - sec_start) : 0u;
+    uint16_t rel_step = (play_step >= sec_start) ? (uint16_t)(play_step - sec_start) : 0u;
+    int interactive = (play_state == PLAY_LEARN || play_state == PLAY_ECHO_WAIT
+                       || play_state == PLAY_FINISH_WAIT || play_state == PLAY_SIMON_WAIT);
+    int hidden = interactive && ((play_state == PLAY_SIMON_WAIT) ? !mem_revealed : (cfg.memory_mode && !mem_revealed));
+    int is_simon = (cfg.mode == MODE_SIMON);
+    int16_t show_note = -1;
+    uint16_t box_bg = BG_CARD;
+    uint16_t box_fg = C_WHITE;
+    uint8_t st = (cfg.song < 64u) ? stars.song_stars[cfg.song] : 0u;
+    uint32_t i;
+
+    if (is_simon) {
+        title[0] = 0;
+        str_cat(title, sizeof title, "Simon Says");
+    } else {
+        song_title_text(cfg.song, title, sizeof title);
+    }
+    sustain_str(cfg.sustain_idx, sust, sizeof sust);
+    int_str((int32_t)cfg.tempo, bpm);
+    int_str((int32_t)(cfg.song + 1u), songnum);
+
+    if (hidden) {
+        big_note[0] = '?'; big_note[1] = 0;
+        box_bg = RGB(46, 34, 72); box_fg = COL_PURP;
+    } else if (interactive) {
+        show_note = active_target_note();
+        note_label(show_note, big_note, sizeof big_note);
+        box_bg = (wrong_flash_ms > 0u) ? COL_CORAL : COL_GOLD;
+        box_fg = BG_DARK;
+    } else if (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO
+               || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO
+               || play_state == PLAY_REC_PLAY) {
+        show_note = demo_cur_note;
+        note_label(show_note, big_note, sizeof big_note);
+        box_bg = RGB(24, 50, 76); box_fg = COL_SKY;
+    } else {
+        show_note = last_played_note;
+        note_label(show_note, big_note, sizeof big_note);
+    }
+
+    /* Compact sub-status text */
+    sub[0] = 0;
+    if (play_state == PLAY_FINISH_WAIT) {
+        str_cat(sub, sizeof sub, "FINISH IT!");
+    } else if (play_state == PLAY_ECHO_DEMO || play_state == PLAY_FINISH_DEMO) {
+        str_cat(sub, sizeof sub, "LISTEN...");
+    } else if (play_state == PLAY_SIMON_DEMO) {
+        str_cat(sub, sizeof sub, "WATCH...");
+    } else if (play_state == PLAY_SIMON_WAIT) {
+        char n1[6], n2[6];
+        int_str((int32_t)(simon_pos + 1u), n1);
+        int_str((int32_t)simon_len, n2);
+        str_cat(sub, sizeof sub, n1); str_cat(sub, sizeof sub, "/"); str_cat(sub, sizeof sub, n2);
+    } else if (interactive) {
+        char n1[6], n2[6];
+        int_str((int32_t)(rel_step + 1u), n1);
+        int_str((int32_t)sec_len, n2);
+        str_cat(sub, sizeof sub, n1); str_cat(sub, sizeof sub, "/"); str_cat(sub, sizeof sub, n2);
+    } else if (play_state == PLAY_DEMO || play_state == PLAY_REC_PLAY) {
+        char n1[6], n2[6];
+        int_str((int32_t)(rel_step + 1u), n1);
+        int_str((int32_t)(sec_len ? sec_len : 1u), n2);
+        str_cat(sub, sizeof sub, n1); str_cat(sub, sizeof sub, "/"); str_cat(sub, sizeof sub, n2);
+    } else if (cfg.mode == MODE_FREE) {
+        str_cat(sub, sizeof sub, "FREE PLAY");
+    } else {
+        str_cat(sub, sizeof sub, "PLAY / HOME:CARD");
+    }
+
+    /* Strip 0: y = 0..119 */
+    cv_begin(240, 120, BG_DARK);
+    draw_topbar();
+
+    /* Compact Header Band (y = 25..53) */
+    cv_rect(0, 24, 240, 31, BG_DARK);
+    draw_icon12(5, 26, 2, is_simon ? ICON_STAR : song_icon_id(cfg.song));
+
+    if (text_w(&FONT_S, title) <= 154)
+        cv_text(36, 25, &FONT_S, title, C_WHITE);
+    else
+        cv_text(36, 26, &FONT_XS, title, C_WHITE);
+
+    /* Mode mini pill + step/status + 3 stars */
+    cv_rect(36, 41, 42, 12, play_state != PLAY_IDLE ? COL_MINT : BG_CARD);
+    cv_text(36 + (42 - text_w(&FONT_T, MODE_NAMES[cfg.mode])) / 2, 42, &FONT_T, MODE_NAMES[cfg.mode],
+            play_state != PLAY_IDLE ? BG_DARK : COL_GOLD);
+    cv_text(82, 41, &FONT_XS, sub, interactive ? COL_GOLD : COL_SKY);
+    if (play_state != PLAY_IDLE || cfg.mode == MODE_SIMON) {
+        for (i = 0; i < 3u; i++) {
+            uint8_t filled = is_simon ? (stars.simon_best >= (i + 1u) * 3u) : (i < st);
+            draw_star7(164 + (int32_t)i * 9, 43, filled ? COL_GOLD : COL_LINE);
+        }
+    }
+
+    /* Compact Target Note Box on right (x=194..235, y=26..52) */
+    cv_rect(194, 26, 42, 27, box_bg);
+    cv_text(194 + (42 - text_w(&FONT_S, big_note)) / 2, 30, &FONT_S, big_note, box_fg);
+    if (cfg.color_stickers && !hidden && show_note >= 0 && show_note < 128) {
+        cv_rect(194, 49, 42, 1, BG_DARK);
+        cv_rect(194, 50, 42, 3, STICKER_COL[show_note % 12]);
+    }
+
+    draw_falling_notes_strip(0);
+    cv_blit(0, 0);
+
+    /* Strip 1: y = 120..239 */
+    cv_begin(240, 120, BG_DARK);
+    draw_falling_notes_strip(120);
+    draw_keyboard(35);                   /* global y = 155..202 */
+    draw_knob_bar(84, "SONG", songnum, "VOICE", VOICES[cfg.voice].short_name, "SUST", sust, "BPM", bpm);
+    cv_blit(0, 120);
 }
 
 static void draw_main_view(void)
@@ -1467,6 +1789,36 @@ static void draw_ble_view(void)
     cv_blit(0, 120);
 }
 
+static void sync_state_midi(void)
+{
+    uint8_t song_v = cfg.song & 0x7Fu;
+    uint8_t mode_v = cfg.mode & 0x7Fu;
+    uint8_t bpm_v = (uint8_t)((cfg.tempo / 2u) & 0x7Fu);
+    uint8_t st_v = play_state & 0x7Fu;
+    uint8_t step_v = (uint8_t)(play_step & 0x7Fu);
+
+    if (ui.sync_song != (int16_t)song_v) {
+        ui.sync_song = (int16_t)song_v;
+        plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8) | (MIDI_CC_SYNC_SONG << 16) | ((uint32_t)song_v << 24), TO_USB | TO_BLE);
+    }
+    if (ui.sync_mode != (int16_t)mode_v) {
+        ui.sync_mode = (int16_t)mode_v;
+        plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8) | (MIDI_CC_SYNC_MODE << 16) | ((uint32_t)mode_v << 24), TO_USB | TO_BLE);
+    }
+    if (ui.sync_tempo != (int16_t)bpm_v) {
+        ui.sync_tempo = (int16_t)bpm_v;
+        plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8) | (MIDI_CC_SYNC_TEMPO << 16) | ((uint32_t)bpm_v << 24), TO_USB | TO_BLE);
+    }
+    if (ui.sync_state != (int16_t)st_v) {
+        ui.sync_state = (int16_t)st_v;
+        plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8) | (MIDI_CC_SYNC_STATE << 16) | ((uint32_t)st_v << 24), TO_USB | TO_BLE);
+    }
+    if (ui.sync_step != (int16_t)step_v) {
+        ui.sync_step = (int16_t)step_v;
+        plat_midi_send(0x0Bu | ((0xB0u | MIDI_CTL_CH) << 8) | (MIDI_CC_SYNC_STEP << 16) | ((uint32_t)step_v << 24), TO_USB | TO_BLE);
+    }
+}
+
 static void ui_init(void)
 {
     palette_set(2u);
@@ -1479,6 +1831,11 @@ static void ui_init(void)
     ui.idle_led_ms = 0;
     ui.last_master_cc = -1;
     ui.last_master_ms = 0;
+    ui.sync_song = -1;
+    ui.sync_mode = -1;
+    ui.sync_tempo = -1;
+    ui.sync_state = -1;
+    ui.sync_step = -1;
     ui_need_redraw = 1;
     update_leds();
 }
@@ -1488,6 +1845,7 @@ static void ui_frame(void)
     uint32_t now = plat_ms();
     ui_input_step();
     stars_flush_if_dirty();
+    sync_state_midi();
 
     /* Auto-dim backlight sleep check */
     if (!is_asleep && cfg.sleep_idx > 0u && cfg.sleep_idx < NSLEEP
@@ -1507,6 +1865,16 @@ static void ui_frame(void)
         update_leds();
     }
 
+    /* 30 FPS smooth animation when Falling Notes waterfall is actively scrolling or trails are rising */
+    if (ui.view == VIEW_MAIN && !cfg.classic_view && !is_asleep) {
+        int animating = (play_state == PLAY_DEMO || play_state == PLAY_ECHO_DEMO
+                         || play_state == PLAY_FINISH_DEMO || play_state == PLAY_SIMON_DEMO)
+                        || (play_state != PLAY_IDLE && (now - fall_step_ms) < 200u)
+                        || (play_state == PLAY_IDLE && has_active_trails(now));
+        if (animating && (now - ui.redraw_ms) >= 33u)
+            ui_need_redraw = 1;
+    }
+
     if (ui.msg_until && (int32_t)(ui.msg_until - now) <= 0) {
         ui.msg_until = 0;
         ui_need_redraw = 1;
@@ -1524,7 +1892,7 @@ static void ui_frame(void)
     case VIEW_REC:      draw_rec_view(); break;
     case VIEW_BLE:      draw_ble_view(); break;
     case VIEW_PRACTICE: draw_practice_view(); break;
-    default:            draw_main_view(); break;
+    default:            if (cfg.classic_view) draw_main_view(); else draw_falling_view(); break;
     }
     ann_tick(now);
 }

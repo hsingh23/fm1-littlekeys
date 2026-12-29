@@ -51,7 +51,7 @@ DEFAULT_ANSWERS = {
     "repo": "https://github.com/hsingh23/fm1-littlekeys",
     "name": "Little Keys",
     "author": "Harsh Singh",
-    "email": "littlekeys@harshly.org",
+    "email": "littlekeys@roomtolearn.org",
     "desc": "",
     "features": "",
     "challenge": False,

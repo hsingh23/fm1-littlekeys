@@ -15,6 +15,7 @@ Complete reference for **Little Keys v2.0** on the M-VAVE FM-1 and the [online c
 
 | Control | Function |
 |---|---|
+| **`HOME`** | Return to Main screen; press **`HOME`** again on Main screen to toggle **Falling Notes Visualizer** ↔ **Classic Big-Note Card** |
 | **`PLAY`** | Start / stop Learn, Demo, Echo, Finish-the-Line, Simon Says, or Recording playback |
 | **`REC`** | Arm recording (starts on first note) / stop and save to flash |
 | **`SELECT` / `K1`** | Scroll songs (`22` built-in + populated custom slots `1–16` + `My Song 1–4` recordings) |

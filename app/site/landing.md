@@ -16,9 +16,9 @@
 
 ## Every Feature: What It Does, How to Use It & When to Use It
 
-### 1. Toddler Picture Icons & Rainbow Key Sticker Guide
-* **What it does:** Every song displays a **pixel-art picture icon** (bun, star, lamb, shark, school bus, spider, birthday cake…) so a non-reading 3-year-old can pick songs by picture! Each key on screen and the big note box also show **classic rainbow dot stickers** (`C=Red`, `D=Orange`, `E=Yellow`, `F=Green`, `G=Blue`, `A=Purple`, `B=Pink`). Put matching removable dot stickers on your FM-1 keys!
-* **How to use it:** On by default! Toggle Rainbow Stickers anytime on **`FX` → `EDIT`**.
+### 1. On-Device Falling Notes Visualizer, Picture Icons & Rainbow Stickers
+* **What it does:** Right on the FM-1's own 240×240 screen, rainbow-colored **Synthesia-style Falling Notes** drop directly onto the 27-key keyboard at 30 FPS (with upward rainbow trails when playing freely!), paired with **pixel-art picture icons** (bun, star, lamb, shark, bus, spider, cake…) and **classic rainbow dot stickers** (`C=Red`..`B=Pink`). Press **`HOME`** anytime to toggle between **Falling Notes** and **Classic Big-Note Card**! When connected to the online app over Bluetooth or USB MIDI, the giant browser Falling Notes screen automatically stays locked to your physical FM-1's song, tempo, play/stop, and current note!
+* **How to use it:** On by default! Press **`HOME`** on the main screen to switch views, or **`FX` → `EDIT`** to toggle Rainbow Stickers.
 
 ### 2. Six Musical Modes (`SEL` Cycles Modes)
 * **`LEARN`:** Lights the current key **full bright** and the next key **half bright**, waits patiently, flashes `SEL` & `PLAY` green fast when played right, and awards **1–3 Stars (★)** when you finish!
