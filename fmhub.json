@@ -2,11 +2,13 @@
   "displayname": "Little Keys",
   "what": "Light-up piano teacher for kids & beginners: 22 built-in + 16 uploadable songs, picture icons, rainbow stickers, 19 dry/sculpted piano voices, backing chords, Learn/Demo/Echo/Finish-the-Line/Simon-Says, Memorize, metronome, stars, Duet Xkey mode, .mid/.wav export, and Bluetooth MIDI.",
   "author": "Harsh Singh",
-  "kinds": ["synth"],
+  "kinds": [
+    "synth"
+  ],
   "play": "https://fm1.roomtolearn.org/emu/",
   "cheat": "https://fm1.roomtolearn.org/manual/",
   "image": "docs/img/card.png",
   "color": "#FFCC38",
   "sounds": "licensed: Sonivox EAS General MIDI wavetable bank, Apache-2.0",
-  "verify": "hub-6d75257c"
+  "verify": "hub-aec79b19"
 }
