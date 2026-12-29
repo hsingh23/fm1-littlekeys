@@ -1,7 +1,7 @@
 # Little Keys — Light-up Piano Teacher for M-VAVE FM-1 (built on tidelands/fm1-base)
 name = "LITTLEKEYS"
 title = "Little Keys"
-id_prefix = "FM-1_749"
+id_prefix = "FM-1_43"
 usb_manufacturer = "Harsh Singh"
 usb_product = "Little Keys FM-1"
 usb_serial = true
