@@ -120,25 +120,12 @@ void ui_say(const char *a, const char *b)
     }
 }
 
-static void select_song(int32_t delta)
+static void load_song(uint8_t s)
 {
-    int32_t step = delta > 0 ? 1 : -1;
-    int32_t cnt = delta > 0 ? delta : -delta;
-    int32_t s = (int32_t)cfg.song;
     char title[26];
     uint32_t f;
 
-    while (cnt-- > 0) {
-        uint32_t guard = 0;
-        do {
-            s = (s + step) % (int32_t)TOTAL_SONGS;
-            if (s < 0)
-                s += (int32_t)TOTAL_SONGS;
-            guard++;
-        } while (song_is_custom((uint8_t)s) && song_step_count((uint8_t)s) == 0 && guard < TOTAL_SONGS);
-    }
-
-    cfg.song = (uint8_t)s;
+    cfg.song = s;
     if (cfg.song < NSONGS) {
         cfg.tempo = SONGS[cfg.song].default_bpm;
     } else if (song_is_custom(cfg.song)) {
@@ -162,6 +149,25 @@ static void select_song(int32_t delta)
     song_title_text(cfg.song, title, sizeof title);
     ui_say("SONG", title);
     ui_need_redraw = 1;
+}
+
+static void select_song(int32_t delta)
+{
+    int32_t step = delta > 0 ? 1 : -1;
+    int32_t cnt = delta > 0 ? delta : -delta;
+    int32_t s = (int32_t)cfg.song;
+
+    while (cnt-- > 0) {
+        uint32_t guard = 0;
+        do {
+            s = (s + step) % (int32_t)TOTAL_SONGS;
+            if (s < 0)
+                s += (int32_t)TOTAL_SONGS;
+            guard++;
+        } while (song_is_custom((uint8_t)s) && song_step_count((uint8_t)s) == 0 && guard < TOTAL_SONGS);
+    }
+
+    load_song((uint8_t)s);
 }
 
 static void select_voice(int32_t delta)
@@ -749,8 +755,7 @@ static void ui_input_step(void)
             int32_t s = ((int32_t)cfg.rec_slot + e) % (int32_t)NREC_SLOTS;
             if (s < 0)
                 s += (int32_t)NREC_SLOTS;
-            cfg.rec_slot = (uint8_t)s;
-            cfg.song = (uint8_t)(REC_SONG_BASE + cfg.rec_slot);
+            load_song((uint8_t)(REC_SONG_BASE + s));
             continue;
         }
         if (ui.view == VIEW_PRACTICE) {
@@ -1796,6 +1801,10 @@ static void sync_state_midi(void)
     uint8_t bpm_v = (uint8_t)((cfg.tempo / 2u) & 0x7Fu);
     uint8_t st_v = play_state & 0x7Fu;
     uint8_t step_v = (uint8_t)(play_step & 0x7Fu);
+
+    /* PLAY says the song, mode and tempo again: a browser that connected since never heard them */
+    if (ui.sync_state <= PLAY_IDLE && st_v != PLAY_IDLE)
+        ui.sync_song = ui.sync_mode = ui.sync_tempo = -1;
 
     if (ui.sync_song != (int16_t)song_v) {
         ui.sync_song = (int16_t)song_v;

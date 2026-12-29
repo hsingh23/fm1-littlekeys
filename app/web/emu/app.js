@@ -25,30 +25,30 @@ const ICON_NAMES = [
   "Cake", "Heart", "Black Keys", "Mic"
 ];
 
-// Built-in 22 songs (matches firmware app/songs.h for Falling Notes & Star Dashboard)
+// The 22 songs of app/songs.h, note for note: the FM-1 sends only a song and a step number (tests/unit/app.test.mjs compares them)
 const BUILTIN_SONGS = [
   { title: "Hot Cross Buns", bpm: 96, seq: "E4 D4 C4:4 E4 D4 C4:4 C4:1 C4:1 C4:1 C4:1 D4:1 D4:1 D4:1 D4:1 E4 D4 C4:4" },
-  { title: "Rain Rain Go Away", bpm: 100, seq: "G4 E4 G4:1 G4:1 E4 G4:1 G4:1 E4 A4 G4:1 G4:1 E4:4" },
+  { title: "Rain Rain Go Away", bpm: 100, seq: "G4 E4 G4:1 G4:1 E4 G4:1 G4:1 E4:1 A4:1 G4:1 G4:1 E4 F4:1 F4:1 D4 F4:1 F4:1 D4 G4:1 G4:1 E4:1 D4:1 C4:4" },
   { title: "Mary Had a Lamb", bpm: 104, seq: "E4 D4 C4 D4 E4 E4 E4:4 D4 D4 D4:4 E4 G4 G4:4 E4 D4 C4 D4 E4 E4 E4 E4 D4 D4 E4 D4 C4:6" },
-  { title: "Baby Shark", bpm: 112, seq: "C4 D4 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4 C4 D4 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4 C4 D4 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4 F4 F4 E4:4" },
-  { title: "Three Blind Mice", bpm: 96, seq: "E4 D4 C4:4 E4 D4 C4:4 G4 F4:1 F4:1 E4:4 G4 F4:1 F4:1 E4:4" },
+  { title: "Baby Shark", bpm: 112, seq: "C4 D4 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 C4:1 D4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 C4:1 D4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4:1 F4 F4 E4:4" },
+  { title: "Three Blind Mice", bpm: 100, seq: "E4 D4 C4:4 E4 D4 C4:4 G4 F4:1 F4:1 E4:4 G4 F4:1 F4:1 E4:4" },
   { title: "Twinkle Twinkle", bpm: 96, seq: "C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4 D4 C4:4 G4 G4 F4 F4 E4 E4 D4:4 G4 G4 F4 F4 E4 E4 D4:4 C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4 D4 C4:4" },
-  { title: "The ABC Song", bpm: 100, seq: "C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4:1 D4:1 D4:1 D4:1 C4:4 G4 G4 F4:4 E4 E4 D4:4 G4:1 G4:1 G4 F4:4 E4 E4 D4:4 C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4 D4 C4:4" },
-  { title: "Baa Baa Black Sheep", bpm: 96, seq: "C4 C4 G4 G4 A4:1 A4:1 A4:1 A4:1 G4:4 F4 F4 E4 E4 D4 D4 C4:4 G4 G4:1 G4:1 F4 F4 E4 E4:1 E4:1 D4:4 G4 G4:1 G4:1 F4:1 F4:1 F4 E4 E4:1 E4:1 D4:4 C4 C4 G4 G4 A4:1 A4:1 A4:1 A4:1 G4:4 F4 F4 E4 E4 D4 D4 C4:4" },
-  { title: "Jingle Bells", bpm: 116, seq: "E4 E4 E4:4 E4 E4 E4:4 E4 G4 C4:3 D4:1 E4:6 F4 F4 F4:3 F4:1 F4 E4 E4 E4:1 E4:1 E4 D4 D4 E4 D4:4 G4:4 E4 E4 E4:4 E4 E4 E4:4 E4 G4 C4:3 D4:1 E4:6 F4 F4 F4:3 F4:1 F4 E4 E4 E4:1 E4:1 G4 G4 F4 D4 C4:6" },
+  { title: "ABC Song", bpm: 96, seq: "C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4:1 D4:1 D4:1 D4:1 C4:4 G4 G4 F4:4 E4 E4 D4:4 G4 G4 F4:4 E4 E4 D4:4 C4 C4 G4 G4 A4 A4 G4:4 F4 F4 E4 E4 D4 D4 C4:4" },
+  { title: "Baa Baa Blk Sheep", bpm: 96, seq: "C4 C4 G4 G4 A4:1 A4:1 A4:1 A4:1 G4:4 F4 F4 E4 E4 D4 D4 C4:4" },
+  { title: "Jingle Bells", bpm: 112, seq: "E4 E4 E4:4 E4 E4 E4:4 E4 G4 C4:3 D4:1 E4:6 F4 F4 F4:3 F4:1 F4 E4 E4 E4:1 E4:1 E4 D4 D4 E4 D4:4 G4:4 E4 E4 E4:4 E4 E4 E4:4 E4 G4 C4:3 D4:1 E4:6 F4 F4 F4:3 F4:1 F4 E4 E4 E4:1 E4:1 G4 G4 F4 D4 C4:6" },
   { title: "London Bridge", bpm: 108, seq: "G4:3 A4:1 G4 F4 E4 F4 G4:4 D4 E4 F4:4 E4 F4 G4:4 G4:3 A4:1 G4 F4 E4 F4 G4:4 D4:4 G4:4 E4 C4:4" },
-  { title: "Row Your Boat", bpm: 104, seq: "C4:3 C4:3 C4 D4:1 E4:3 E4 D4:1 E4 F4:1 G4:6 C5:1 C5:1 C5:1 G4:1 G4:1 G4:1 E4:1 E4:1 E4:1 C4:1 C4:1 C4:1 G4 F4:1 E4 D4:1 C4:6" },
-  { title: "Ode to Joy", bpm: 108, seq: "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:3 D4:1 D4:4 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:3 C4:1 C4:4" },
-  { title: "Old MacDonald", bpm: 108, seq: "C4 C4 C4 G3 A3 A3 G3:4 E4 E4 D4 D4 C4:6 G3:1 C4 C4 C4 G3 A3 A3 G3:4 E4 E4 D4 D4 C4:6" },
-  { title: "Wheels on the Bus", bpm: 108, seq: "G3 C4 C4:1 C4:1 C4 E4 G4 E4 C4:4 D4 D4 D4:4 G3 B3 D4 C4:4 G3 C4 C4:1 C4:1 C4 E4 G4 E4 C4:4 D4:4 G3:4 C4:6" },
-  { title: "Itsy Bitsy Spider", bpm: 100, seq: "G3:1 C4 C4:1 C4 D4:1 E4:3 E4 E4:1 D4 C4:1 D4 E4:1 C4:4 E4:3 E4:1 F4 G4:3 G4:1 F4 E4:1 F4 G4:1 E4:4 C4:3 C4:1 D4 E4:3 E4:1 D4 C4:1 D4 E4:1 C4:4 G3:1 G3:1 C4 C4:1 C4 D4:1 E4:3 E4 E4:1 D4 C4:1 D4 E4:1 C4:6" },
+  { title: "Row Row Your Boat", bpm: 96, seq: "C4:3 C4:3 C4 D4:1 E4:3 E4 D4:1 E4 F4:1 G4:6 C5:1 C5:1 C5:1 G4:1 G4:1 G4:1 E4:1 E4:1 E4:1 C4:1 C4:1 C4:1 G4 F4:1 E4 D4:1 C4:6" },
+  { title: "Ode to Joy", bpm: 104, seq: "E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 E4:3 D4:1 D4:4 E4 E4 F4 G4 G4 F4 E4 D4 C4 C4 D4 E4 D4:3 C4:1 C4:4" },
+  { title: "Old MacDonald", bpm: 108, seq: "C4 C4 C4 G3 A3 A3 G3:4 E4 E4 D4 D4 C4:6 G3 C4 C4 C4 G3 A3 A3 G3:4 E4 E4 D4 D4 C4:6" },
+  { title: "Wheels on the Bus", bpm: 112, seq: "G3 C4 C4:1 C4:1 C4 E4 G4 E4 C4:4 D4 B3 G3:4 C4 E4 G4 E4 C4:4 G3 C4 C4:1 C4:1 C4 E4 G4 E4 C4:4 D4 G3 G3 C4:6" },
+  { title: "Itsy Bitsy Spider", bpm: 100, seq: "G3:1 C4 C4:1 C4 D4:1 E4:3 E4 E4:1 D4 C4:1 D4 E4:1 C4:4 E4 E4:1 F4 G4:3 G4 F4:1 E4 F4:1 G4 E4:4 C4 C4:1 D4 E4:3 E4 D4:1 C4 D4:1 E4 C4:4 G3:1 G3:1 C4 C4:1 C4 D4:1 E4:3 E4 E4:1 D4 C4:1 D4 E4:1 C4:4" },
   { title: "Are You Sleeping", bpm: 104, seq: "C4 D4 E4 C4 C4 D4 E4 C4 E4 F4 G4:4 E4 F4 G4:4 G4:1 A4:1 G4:1 F4:1 E4 C4 G4:1 A4:1 G4:1 F4:1 E4 C4 C4 G3 C4:4 C4 G3 C4:4" },
-  { title: "If You're Happy", bpm: 112, seq: "G3:1 G3:1 C4 C4 C4 C4 C4 C4 B3 C4 D4:6 G3:1 G3:1 D4 D4 D4 D4 D4 D4 C4 D4 E4:6 E4:1 E4:1 F4 F4 F4 F4 F4 A3 A3 F4 E4 E4 E4 D4 C4 C4 D4 D4 D4 C4 B3 G3 A3 B3 C4:6" },
-  { title: "Happy Birthday", bpm: 100, seq: "G3:1 G3:1 A3 G3 C4 B3:4 G3:1 G3:1 A3 G3 D4 C4:4 G3:1 G3:1 G4 E4 C4 B3 A3:4 F4:1 F4:1 E4 C4 D4 C4:6" },
-  { title: "Head & Shoulders", bpm: 108, seq: "C4:3 C4:1 D4 E4 D4 C4 D4:4 C4 E4 G4 G4 A4 G4 F4:4 E4:1 E4:1 D4 E4 F4 E4 D4:4 C4:1 C4:1 G3 G3 A3 B3 C4:6" },
-  { title: "Ring Around Rosie", bpm: 104, seq: "G4 G4 E4 A4 G4:3 E4:1 F4 G4 G4 E4 A4 G4:3 E4:1 G4:4 E4:4 G4:4 E4:4 G4:1 G4:1 E4:4 C4:6" },
-  { title: "Mary (Black Keys)", bpm: 104, seq: "A#4 G#4 F#4 G#4 A#4 A#4 A#4:4 G#4 G#4 G#4:4 A#4 C#5 C#5:4 A#4 G#4 F#4 G#4 A#4 A#4 A#4 A#4 G#4 G#4 A#4 G#4 F#4:6" },
-  { title: "MacDonald (Blk)", bpm: 108, seq: "F#4 F#4 F#4 C#4 D#4 D#4 C#4:4 A#4 A#4 G#4 G#4 F#4:6 C#4:1 F#4 F#4 F#4 C#4 D#4 D#4 C#4:4 A#4 A#4 G#4 G#4 F#4:6" },
+  { title: "If You're Happy", bpm: 112, seq: "G3:1 G3:1 C4 C4 C4 C4 C4 B3 C4 D4:4 G3:1 G3:1 D4 D4 D4 D4 D4 C4 D4 E4:4 E4:1 E4:1 F4 F4 F4 A4 A4 F4 F4 E4 E4 D4 D4 C4:4" },
+  { title: "Happy Birthday", bpm: 96, seq: "G3:1 G3:1 A3 G3 C4 B3:4 G3:1 G3:1 A3 G3 D4 C4:4 G3:1 G3:1 G4 E4 C4 B3 A3:4 F4:1 F4:1 E4 C4 D4 C4:4" },
+  { title: "Head & Shoulders", bpm: 104, seq: "C4 C4:1 D4:1 E4 C4 E4 D4:4 C4 C4:1 D4:1 E4 C4 D4:4 C4 C4:1 D4:1 E4 C4 F4 E4 D4 G3 A3 B3 C4:4" },
+  { title: "Ring Around Rosie", bpm: 108, seq: "G4 G4 E4 A4 G4:4 E4:4 F4 G4 E4 A4 G4:4 E4:4 G4 E4 G4 E4 G4 E4 C4:4" },
+  { title: "Mary (Black Keys)", bpm: 100, seq: "A#4 G#4 F#4 G#4 A#4 A#4 A#4:4 G#4 G#4 G#4:4 A#4 C#5 C#5:4 A#4 G#4 F#4 G#4 A#4 A#4 A#4 A#4 G#4 G#4 A#4 G#4 F#4:6" },
+  { title: "Old Mac (Black)", bpm: 104, seq: "F#4 F#4 F#4 C#4 D#4 D#4 C#4:4 A#4 A#4 G#4 G#4 F#4:6" },
 ];
 
 const COMPOSER_TEMPLATES = {
@@ -92,7 +92,7 @@ function parseMidiFile(buf) {
   const nTracks = v.getUint16(10);
   const ppq = v.getUint16(12) || 480;
   let pos = 8 + v.getUint32(4);
-  let tempoUs = 500000;
+  let tempoUs = 0;
   const allNotes = [];
 
   for (let tr = 0; tr < nTracks && pos + 8 <= u8.length; tr++) {
@@ -115,7 +115,7 @@ function parseMidiFile(buf) {
         const meta = u8[pos++];
         let ml = 0;
         do { b = u8[pos++]; ml = (ml << 7) | (b & 0x7f); } while ((b & 0x80) && pos < end);
-        if (meta === 0x51 && ml === 3 && pos + 3 <= end) {
+        if (meta === 0x51 && ml === 3 && pos + 3 <= end && !tempoUs) {   // the opening tempo, not a closing ritardando
           tempoUs = (u8[pos] << 16) | (u8[pos + 1] << 8) | u8[pos + 2];
         }
         pos += ml;
@@ -150,7 +150,7 @@ function parseMidiFile(buf) {
       melody.push({ ...n });
     }
   }
-  const bpm = Math.max(50, Math.min(160, Math.round(60000000 / tempoUs)));
+  const bpm = Math.max(50, Math.min(160, Math.round(60000000 / (tempoUs || 500000))));
   const out = [];
   const eighthTicks = ppq / 2;
   for (let i = 0; i < melody.length && out.length < 96; i++) {
@@ -158,7 +158,7 @@ function parseMidiFile(buf) {
     while (midi < 53) midi += 12;
     while (midi > 79) midi -= 12;
     const dt = (i + 1 < melody.length) ? (melody[i + 1].tick - melody[i].tick) : ppq;
-    const dur = Math.max(1, Math.min(8, Math.round(dt / eighthTicks) || 2));
+    const dur = Math.max(1, Math.min(8, Math.round(dt / eighthTicks)));
     out.push({ note: midi, dur });
   }
   return { bpm, notes: out };
@@ -573,6 +573,12 @@ function handleIncomingMidi(sourceId, sourceName, isFm1, rawMsg) {
   const d1 = msg[1] || 0;
   const d2 = msg[2] || 0;
 
+  // Ch 16 CC 24..28: Live state sync from physical FM-1 -> Online Falling Notes Visualizer!
+  if (ch === CTL_CH && hi === 0xb0 && d1 >= 24 && d1 <= 28) {
+    if (fallingApi) fallingApi.onHardwareSync(d1, d2);
+    return;
+  }
+
   if (isFm1) suppressOutUntil = performance.now() + 90;
 
   if (ch === CTL_CH) {
@@ -580,11 +586,6 @@ function handleIncomingMidi(sourceId, sourceName, isFm1, rawMsg) {
       const val = Math.round((d2 * 4096) / 127);
       emuNode.port.postMessage({ type: "master", value: val });
       setActivity(`${sourceName}: MASTER ${Math.round((d2 * 100) / 127)}%`);
-      return;
-    }
-    // Ch 16 CC 24..28: Live state sync from physical FM-1 -> Online Falling Notes Visualizer!
-    if (hi === 0xb0 && d1 >= 24 && d1 <= 28) {
-      if (fallingApi) fallingApi.onHardwareSync(d1, d2);
       return;
     }
     toDevice(msg);
@@ -688,6 +689,8 @@ function buildFallingNotesUI(anchorEl) {
   let songTimeMs = 0;
   let curStep = 0;
   let lastTs = 0;
+  let hwKnown = true;    // the FM-1's song is one this page has the notes of
+  let hwDemo = false;
   const heldNotes = new Set();
 
   function buildTimeline() {
@@ -886,10 +889,12 @@ function buildFallingNotesUI(anchorEl) {
   return {
     onNote,
     onHardwareSync(cc, val) {
-      if (cc === 24 && val < songs.length) {
-        if (curSongIdx !== val) {
-          curSongIdx = val;
-          songSel.value = String(val);
+      if (cc === 24) {
+        const idx = val < BUILTIN_SONGS.length ? val : songs.findIndex((s) => s.fm1Index === val);
+        hwKnown = idx >= 0;
+        if (hwKnown && curSongIdx !== idx) {
+          curSongIdx = idx;
+          songSel.value = String(idx);
           bpmInp.value = String(songs[curSongIdx].bpm || 96);
           bpmVal.textContent = bpmInp.value;
           buildTimeline();
@@ -903,7 +908,8 @@ function buildFallingNotesUI(anchorEl) {
         }
       } else if (cc === 27) {
         // play_state: 0 = IDLE, 1/6/9 = interactive WAIT, 2/4/8 = hardware DEMO
-        const active = val !== 0;
+        const active = val !== 0 && hwKnown;
+        hwDemo = val === 2 || val === 4 || val === 8;
         if (active) {
           modeSel.value = "wait"; // let hardware drive timing without double-triggering notes!
           running = true;
@@ -914,22 +920,24 @@ function buildFallingNotesUI(anchorEl) {
           pausedForKey = false;
           playBtn.textContent = "Play";
         }
-      } else if (cc === 28 && timeline.length) {
-        const step = Math.min(val, timeline.length - 1);
+      } else if (cc === 28 && hwKnown && timeline.length) {
+        // in a demo the FM-1 counts a note as done when it starts: the one sounding is the step before
+        const step = Math.min(hwDemo ? Math.max(0, val - 1) : val, timeline.length - 1);
         curStep = step;
         for (let i = 0; i < timeline.length; i++) timeline[i].played = i < step;
         if (timeline[step]) songTimeMs = timeline[step].start;
         pausedForKey = true;
       }
     },
-    loadCustom(title, bpm, notes) {
+    loadCustom(title, bpm, notes, slot = -1) {
       const idx = songs.findIndex((s) => s.custom);
-      const entry = { title: title || "Custom Song", bpm: bpm || 100, notes, custom: true };
+      const entry = { title: title || "Custom Song", bpm: bpm || 100, notes, custom: true, fm1Index: slot < 0 ? -1 : BUILTIN_SONGS.length + slot };
       if (idx >= 0) songs[idx] = entry;
       else songs.push(entry);
       const pick = idx >= 0 ? idx : songs.length - 1;
       rebuildSongSelect(pick);
       curSongIdx = pick;
+      if (slot >= 0) hwKnown = true;
       bpmInp.value = String(entry.bpm);
       bpmVal.textContent = String(entry.bpm);
       buildTimeline();
@@ -939,11 +947,17 @@ function buildFallingNotesUI(anchorEl) {
   };
 }
 
+// What was fetched is another FM-1's, or from before the last recording
+function forgetRecordings() {
+  for (const b of recBuffers) { b.clear(); b.complete = null; }
+  lastRecCounts = [0, 0, 0, 0];
+  renderRecSlots();
+}
+
 function renderRecSlots() {
   if (!uiRefs || !uiRefs.recGrid) return;
   const grid = uiRefs.recGrid;
   grid.replaceChildren();
-  const target = uiRefs.recTarget ? uiRefs.recTarget.value : "emu";
   for (let s = 0; s < 4; s++) {
     const complete = recBuffers[s].complete;
     const count = complete ? complete.filter((e) => e.vel > 0).length : lastRecCounts[s];
@@ -1059,7 +1073,11 @@ function renderDevices() {
     tag.className = "lk-tag";
     tag.title = "Click to toggle FM-1 vs External MIDI Keyboard (e.g. Xkey)";
     tag.textContent = u.isFm1 ? "FM-1" : "MIDI";
-    tag.addEventListener("click", () => { u.isFm1 = !u.isFm1; renderDevices(); });
+    tag.addEventListener("click", () => {
+      u.isFm1 = !u.isFm1;
+      for (const out of usbOutputs.values()) if (out.name === u.name) out.isFm1 = u.isFm1;
+      renderDevices();
+    });
     chip.append(chk, name, tag);
     wrap.append(chip);
   }
@@ -1129,7 +1147,8 @@ function refreshUsbMidi() {
   for (const port of webMidiAccess.outputs.values()) {
     if (port.state === "disconnected") continue;
     const name = port.name || "USB MIDI";
-    usbOutputs.set("usb-out:" + port.id, { id: "usb-out:" + port.id, name, port, isFm1: FM1_NAME_RE.test(name) });
+    const twin = [...usbInputs.values()].find((u) => u.name === name);   // its role may have been switched by hand
+    usbOutputs.set("usb-out:" + port.id, { id: "usb-out:" + port.id, name, port, isFm1: twin ? twin.isFm1 : FM1_NAME_RE.test(name) });
   }
   renderDevices();
 }
@@ -1360,7 +1379,7 @@ function buildPanelUI(statusFn) {
     }
     const slot = parseInt(cSlot.value, 10) || 0;
     const bpm = Math.max(50, Math.min(160, parseInt(cBpm.value, 10) || 100));
-    const icon = parseInt(cIcon.value, 10) || 10;
+    const icon = parseInt(cIcon.value, 10);
     const titleStr = (cTitle.value || `Custom ${slot + 1}`).slice(0, 16).padEnd(16, " ");
     const out = [0xf0, 0x7d, 0x4c, 0x4b, 0x02, slot & 0x0f, Math.round(bpm / 2) & 0x7f, icon & 0x7f];
     for (let i = 0; i < 16; i++) {
@@ -1370,7 +1389,7 @@ function buildPanelUI(statusFn) {
     out.push(notes.length & 0x7f);
     for (const n of notes) out.push(n.note & 0x7f, n.dur & 0x0f);
     out.push(0xf7);
-    return { bytes: Uint8Array.from(out), notes, bpm, title: cTitle.value || `Custom ${slot + 1}` };
+    return { bytes: Uint8Array.from(out), notes, bpm, slot, title: cTitle.value || `Custom ${slot + 1}` };
   }
 
   composer.querySelector("#lk-c-prev").addEventListener("click", () => {
@@ -1383,13 +1402,14 @@ function buildPanelUI(statusFn) {
     const built = buildUploadSysex();
     if (!built) return;
     sendSysexToTarget(built.bytes, "emu");
-    if (fallingApi) fallingApi.loadCustom(built.title, built.bpm, built.notes);
+    if (fallingApi) fallingApi.loadCustom(built.title, built.bpm, built.notes, built.slot);
   });
   composer.querySelector("#lk-c-usb").addEventListener("click", () => {
     const built = buildUploadSysex();
     if (!built) return;
     const ok = sendSysexToTarget(built.bytes, "usb");
     if (!ok) uiRefs.compStatus.textContent = "No USB FM-1 found. Click Enable USB / OS MIDI above first (allow SysEx).";
+    else if (fallingApi) fallingApi.loadCustom(built.title, built.bpm, built.notes, built.slot);
   });
   composer.querySelector("#lk-c-del").addEventListener("click", () => {
     const slot = parseInt(cSlot.value, 10) || 0;
@@ -1398,8 +1418,10 @@ function buildPanelUI(statusFn) {
   });
 
   // Recordings & Stars refresh
+  uiRefs.recTarget.addEventListener("change", forgetRecordings);
   recCard.querySelector("#lk-r-refresh").addEventListener("click", () => {
     const t = uiRefs.recTarget.value;
+    forgetRecordings();
     const ok = sendSysexToTarget(Uint8Array.of(0xf0, 0x7d, 0x4c, 0x4b, 0x01, 0xf7), t);
     sendSysexToTarget(Uint8Array.of(0xf0, 0x7d, 0x4c, 0x4b, 0x05, 0xf7), t);
     if (!ok) uiRefs.recStatus.textContent = "No USB FM-1 found. Connect FM-1 via USB and click Enable USB / OS MIDI (allow SysEx).";
@@ -1435,7 +1457,8 @@ export function attach(ctx) {
       }
     }
     if (!syncToFm1) return;
-    if (performance.now() < suppressOutUntil) return;
+    const noteOff = (msg[0] & 0xf0) === 0x80;   // always sent: a key let go here must not keep sounding there
+    if (!noteOff && performance.now() < suppressOutUntil) return;
     sendToAllFm1(msg);
   });
 }
